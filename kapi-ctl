@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""kapi-ctl: control a Kapitsa instance through its control socket.
+
+  kapi-ctl status          the instance's /status, pretty-printed
+  kapi-ctl stop            POST /stop — graceful, exit 0, socket removed
+  kapi-ctl models          models downloaded on this Mac, with fit plans
+  kapi-ctl logs [PORT]     tail this repo's serve log for a port kapi-up
+                           started (else: `kapitsa logs`)
+
+Socket: $KAPI_SOCKET, else the first live $KAPITSA_HOME/run/*.sock
+(default ~/.cache/kapitsa). Protocol 1, HTTP over a Unix domain socket.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import http.client
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path: str, timeout: float = 5.0):
+        super().__init__("localhost", timeout=timeout)
+        self._sock_path = path
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(self._sock_path)
+        self.sock = sock
+
+
+def request(path: str, method: str, route: str, payload: dict | None = None,
+            timeout: float = 5.0):
+    conn = UnixHTTPConnection(path, timeout)
+    try:
+        body = json.dumps(payload) if payload is not None else None
+        headers = {"Content-Type": "application/json"} if body else {}
+        conn.request(method, route, body, headers)
+        response = conn.getresponse()
+        return response.status, response.read()
+    finally:
+        conn.close()
+
+
+def discover_socket(explicit: str | None) -> str:
+    candidates = []
+    if explicit:
+        candidates.append(explicit)
+    else:
+        env = os.environ.get("KAPI_SOCKET")
+        if env:
+            candidates.append(env)
+        run_dir = Path(os.environ.get("KAPITSA_HOME",
+                                       Path.home() / ".cache" / "kapitsa")) / "run"
+        candidates.extend(sorted(glob.glob(str(run_dir / "*.sock"))))
+    for path in candidates:
+        try:
+            status, body = request(path, "GET", "/status", timeout=1.0)
+        except OSError:
+            continue
+        if status == 200:
+            try:
+                if json.loads(body).get("protocol") == 1:
+                    return path
+            except json.JSONDecodeError:
+                continue
+    raise SystemExit("kapi-ctl: no live Kapitsa instance found; "
+                     "start one with: kapi-up --model 35b")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Kapitsa instance control.")
+    parser.add_argument("--socket", default=None, help="instance control socket")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("status", help="pretty-print /status")
+    sub.add_parser("stop", help="stop the instance (graceful)")
+    sub.add_parser("models", help="downloaded models and fit plans")
+    logs = sub.add_parser("logs", help="tail the serve log of a kapi-up start")
+    logs.add_argument("port", nargs="?", default="8000")
+    args = parser.parse_args()
+
+    if args.command == "logs":
+        log = Path.home() / "Library/Logs/kapi-tel" / f"serve-{args.port}.log"
+        if not log.exists():
+            print(f"kapi-ctl: no log at {log} — this instance was not started "
+                  "by kapi-up, or the log moved. Try: kapitsa logs", file=sys.stderr)
+            return 1
+        os.execvp("tail", ["tail", "-n", "50", "-f", str(log)])
+
+    sock = discover_socket(args.socket)
+    if args.command == "status":
+        status, body = request(sock, "GET", "/status")
+        if status != 200:
+            print(f"kapi-ctl: GET /status -> {status}: {body.decode()}", file=sys.stderr)
+            return 1
+        print(json.dumps(json.loads(body), indent=2))
+        return 0
+    if args.command == "models":
+        status, body = request(sock, "GET", "/models")
+        if status != 200:
+            print(f"kapi-ctl: GET /models -> {status}: {body.decode()}", file=sys.stderr)
+            return 1
+        data = json.loads(body)
+        for model in data.get("models", []):
+            mark = "*" if model.get("current") else " "
+            fits = model.get("fits", "?")
+            stale = "" if model.get("up_to_date", True) else " (stale — switch re-downloads)"
+            print(f"{mark} {model.get('name', '?'):<28} {model.get('variant', '?'):<10}"
+                  f" {model.get('bytes', 0) / 2**30:7.2f} G  fits: {fits}{stale}")
+        return 0
+    if args.command == "stop":
+        status, body = request(sock, "POST", "/stop", {})
+        if status == 202:
+            print("kapi-ctl: stop requested — the instance exits 0 and removes its socket")
+            return 0
+        print(f"kapi-ctl: POST /stop -> {status}: {body.decode()}", file=sys.stderr)
+        return 1
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""kapi-tel: live telemetry for a Kapitsa server, shaped after splash-tel.
+
+Reads the instance's CONTROL SOCKET ($KAPITSA_HOME/run/<instance>.sock,
+protocol 1: GET /status) and renders a compact dashboard:
+  - state, model, version, api url
+  - GPU memory: budget / allocated / weights / kv
+  - slots: busy + tokens held per slot
+  - conversation caches: ram and ssd prefix cache, hits
+  - draft decoding: tokens per cycle and the drafted share (per-window delta)
+  - active requests: phase, prompt/completion tokens, tok/s
+
+Usage:
+  kapi-tel                 live dashboard, refresh every 1.0s (Ctrl+C quits)
+  kapi-tel --once          single snapshot, then exit
+  kapi-tel --interval 5    slower refresh
+  kapi-tel --socket PATH   a specific instance socket (default: discovery)
+  kapi-tel --json          print the raw /status JSON once and exit
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import http.client
+import json
+import os
+import signal
+import socket
+import sys
+import time
+from pathlib import Path
+
+STOP = {"stop": False}
+
+
+def _stop(signum, frame):
+    STOP["stop"] = True
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    """HTTP/1.1 over a Unix domain socket — the control socket's transport."""
+
+    def __init__(self, path: str, timeout: float = 3.0):
+        super().__init__("localhost", timeout=timeout)
+        self._sock_path = path
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(self._sock_path)
+        self.sock = sock
+
+
+def get_status(sock_path: str, timeout: float = 3.0):
+    conn = UnixHTTPConnection(sock_path, timeout)
+    try:
+        conn.request("GET", "/status")
+        response = conn.getresponse()
+        body = response.read()
+        if response.status != 200:
+            raise RuntimeError(f"GET /status -> {response.status}")
+        return json.loads(body)
+    finally:
+        conn.close()
+
+
+def post(path: str, route: str, payload: dict, timeout: float = 5.0):
+    conn = UnixHTTPConnection(path, timeout)
+    try:
+        conn.request("POST", route, json.dumps(payload),
+                     {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        return response.status, response.read()
+    finally:
+        conn.close()
+
+
+def discover_socket(explicit: str | None) -> str:
+    """The instance socket: $KAPI_SOCKET, --socket, else the first live
+    run/*.sock under $KAPITSA_HOME (default ~/.cache/kapitsa). A socket that
+    refuses the connection is stale or starting — skipped, per protocol 1."""
+    candidates = []
+    if explicit:
+        candidates.append(explicit)
+    else:
+        env = os.environ.get("KAPI_SOCKET")
+        if env:
+            candidates.append(env)
+        run_dir = Path(os.environ.get("KAPITSA_HOME",
+                                       Path.home() / ".cache" / "kapitsa")) / "run"
+        candidates.extend(sorted(glob.glob(str(run_dir / "*.sock"))))
+    for path in candidates:
+        try:
+            status = get_status(path, timeout=1.0)
+        except (OSError, RuntimeError):
+            continue
+        if status.get("protocol") == 1:
+            return path
+    raise SystemExit(
+        "kapi-tel: no live Kapitsa instance found "
+        f"(looked in {candidates or 'KAPI_SOCKET / $KAPITSA_HOME/run'}); "
+        "start one with: kapi-up --model 35b")
+
+
+def gb(nbytes) -> str:
+    if not isinstance(nbytes, (int, float)):
+        return "?"
+    return f"{nbytes / 2**30:.2f} G"
+
+
+def num(value, fmt: str = "{}") -> str:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return fmt.format(value)
+    return "?"
+
+
+def line(label: str, left: str, right: str = "") -> str:
+    pad = " " * max(0, 10 - len(label))
+    return f"{label}{pad}{left:<52}{right}"
+
+
+def slots_line(engine: dict) -> str:
+    slots = engine.get("slots") or []
+    if not slots:
+        return "?"
+    parts = []
+    for slot in slots:
+        state = "busy" if slot.get("busy") else "idle"
+        parts.append(f"{slot.get('index', '?')}{state[0]} {num(slot.get('tokens'))} tok")
+    return " · ".join(parts)
+
+
+def cache_line(engine: dict) -> str:
+    cache = engine.get("cache") or {}
+    ram = cache.get("ram") or {}
+    parts = [f"ram {num(ram.get('entries'))} ent {gb(ram.get('bytes'))}"
+             f" ({num(ram.get('hits'))} hits)"]
+    ssd = cache.get("ssd")
+    if ssd:
+        parts.append(f"ssd {num(ssd.get('entries'))} ent {gb(ssd.get('bytes'))}"
+                     f"/{gb(ssd.get('limit_bytes'))} ({num(ssd.get('hits'))} hits)")
+    return " · ".join(parts)
+
+
+def drafts_line(engine: dict, prev: dict) -> str:
+    """Tokens per cycle and the drafted share, from the CHANGE between two
+    ticks; a counter going down means the model loaded again — new baseline."""
+    drafts = engine.get("drafts")
+    if not drafts:
+        prev.clear()
+        return "none (model decodes without drafts)"
+    cycles = drafts.get("cycles") or 0
+    tokens = drafts.get("tokens") or 0
+    if cycles < prev.get("cycles", 0) or tokens < prev.get("tokens", 0):
+        prev.clear()
+    d_cycles = cycles - prev.get("cycles", cycles)
+    d_tokens = tokens - prev.get("tokens", tokens)
+    prev.update({"cycles": cycles, "tokens": tokens})
+    if d_cycles <= 0:
+        # First sample, or the model loaded again (counters went down): the
+        # rate since load. --once never gets a second tick.
+        d_cycles, d_tokens = cycles, tokens
+        window = "since load"
+    else:
+        window = f"+{d_tokens} tok this window"
+    share = (d_tokens - d_cycles) / d_tokens if d_tokens else 0
+    return f"{d_tokens / d_cycles:.2f} tok/cycle · {share:.0%} from drafts ({window})"
+
+
+def requests_lines(status: dict) -> list[str]:
+    lines_out = []
+    for request in status.get("requests") or []:
+        lines_out.append(line(
+            "          ",
+            f"{request.get('request_id', '?')} {request.get('api', '?')} "
+            f"{request.get('phase', '?')}",
+            f"{num(request.get('prompt_tokens'))}→{num(request.get('completion_tokens'))} tok "
+            f"{num(request.get('tokens_per_second'), '{:.1f}')} tok/s"))
+    return lines_out
+
+
+def render(status: dict, prev_drafts: dict) -> str:
+    model = status.get("model") or {}
+    model_name = model.get("id") if isinstance(model, dict) else status.get("model")
+    engine = status.get("engine") or {}
+    memory = engine.get("memory") or {}
+    config = status.get("config") or {}
+    out = [
+        f"== kapi · {status.get('state', '?')} · model {model_name or '?'} · "
+        f"v{status.get('version', '?')} · pid {num(status.get('pid'))} · "
+        f"{status.get('api_url', '?')}",
+        line("memory", f"allocated {gb(memory.get('allocated_bytes'))} / "
+             f"budget {gb(memory.get('budget_bytes'))}",
+             f"weights {gb(memory.get('weights_bytes'))} · kv {gb(memory.get('kv_bytes'))}"),
+    ]
+    if engine:
+        out += [
+            line("slots", slots_line(engine),
+                 f"ctx {num((model or {}).get('context_length'))}"
+                 if isinstance(model, dict) else ""),
+            line("cache", cache_line(engine)),
+            line("drafts", drafts_line(engine, prev_drafts)),
+        ]
+    else:
+        out.append(line("engine", f"no engine sample (state: {status.get('state', '?')})"))
+    out += requests_lines(status)
+    if not status.get("requests"):
+        out.append(line("requests", "idle"))
+    out.append(line("config", f"model {config.get('model', '?')}"
+                  f" · context {config.get('context', 'default')}"
+                  f" · slots {num(config.get('slots'), '{}') or 'auto'}"))
+    return "\n".join(out)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Kapitsa telemetry dashboard.")
+    parser.add_argument("--socket", default=None,
+                        help="instance control socket (default: $KAPI_SOCKET or discovery)")
+    parser.add_argument("--once", action="store_true", help="print one snapshot and exit")
+    parser.add_argument("--interval", type=float, default=1.0,
+                        help="refresh seconds for the live view (default: 1.0)")
+    parser.add_argument("--json", action="store_true",
+                        help="print the raw /status JSON once and exit")
+    args = parser.parse_args()
+
+    sock_path = discover_socket(args.socket)
+    if args.json:
+        print(json.dumps(get_status(sock_path), indent=2))
+        return 0
+
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGTERM, _stop)
+    prev_drafts: dict = {}
+    while True:
+        try:
+            status = get_status(sock_path)
+            frame = time.strftime("%H:%M:%S")
+            body = render(status, prev_drafts)
+            if args.once:
+                print(body)
+                return 0
+            # Redraw in place, like watch(1).
+            sys.stdout.write(f"\x1b[H\x1b[J{frame}  {sock_path}\n{body}\n")
+            sys.stdout.flush()
+        except Exception as error:
+            print(f"kapi-tel: {sock_path}: {error}", file=sys.stderr)
+            return 1
+        for _ in range(int(args.interval * 10)):
+            if STOP["stop"]:
+                print()
+                return 0
+            time.sleep(0.1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

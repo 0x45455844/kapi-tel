@@ -1,0 +1,16 @@
+# kapi-tel model menu — per box, gitignored. Copy this file to models.list
+# and edit: hardware differs per box, so the menu does too.
+#
+# Format: one Kapitsa catalog alias per line, `alias | label`.
+# Blank and `#` lines are comments; the FIRST entry is the box default
+# (what `kapi-up` without --model starts).
+#
+# Aliases are Kapitsa's catalog names, not HF ids — see
+# https://github.com/nace-ai/kapitsa/blob/main/docs/models.md
+# `kapitsa doctor` prints what fits THIS Mac.
+
+35b | Qwen3.6-35B-A3B MoE (3B active) — the fast coder, vision
+27b | Qwen3.8-27B dense — strongest Qwen coder, vision
+bolt | Nemotron 3.5 Bolt 74B-A9B — vision, 2-bit mix ~25 GB
+flash-next | Qwen3.8-Flash-Next 180B-A7B — needs 128 GB (4-bit) or SSD streaming
+super-vl | Nemotron 3.5 Super-VL 120B-A12B — vision, needs 96 GB+

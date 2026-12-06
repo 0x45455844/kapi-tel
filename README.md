@@ -1,0 +1,94 @@
+<!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
+     the whole outward interface of the scripts beside it. PROPOSED CAP —
+     dykzei's to confirm or raise. At 94 / 4.0 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+
+# kapi-tel
+
+The Kapitsa toolchain for Apple silicon Macs, shaped after `splash-tel`:
+a local [Kapitsa](https://github.com/nace-ai/kapitsa) server managed by
+three small scripts — telemetry, control, launcher.
+
+Runs on: **Apple silicon, macOS 14+**, with the `kapitsa` engine
+(`brew install nace-ai/tap/kapitsa`). Kapitsa is Apple-silicon-only, so
+this repo has no Linux/Windows path.
+
+## Install
+
+```sh
+git clone git@github.com:0x45455844/kapi-tel.git
+cd kapi-tel
+./setup.sh
+```
+
+`setup.sh` installs the scripts into `~/.local/bin`, then the engine
+(brew tap), checks PATH, and prints the next step. Idempotent — re-run
+after a `git pull`. It does NOT download a model; the first `kapi-up` does.
+
+## Daily use
+
+```sh
+kapi-up --model 35b        # engine up + verified; prints the endpoint lines
+kapi-up                    # --model from models.list's first entry, else 35b
+kapi-up --private          # 127.0.0.1 only (kapitsa's default binds 0.0.0.0)
+kapi-up --port 8100 --context 128k --slots 2
+kapi-up --foreground       # exec kapitsa serve in this terminal instead
+kapi-ctl status            # the instance's /status (control socket)
+kapi-ctl models            # downloaded models, fit plans, stale flags
+kapi-ctl stop              # graceful: 202, exit 0, socket removed
+kapi-ctl logs [PORT]       # tail the serve log of a kapi-up start
+kapi-tel                   # live dashboard: memory, slots, caches, drafts
+kapi-tel --once            # single snapshot
+kapi-tel --json            # raw /status
+```
+
+The server outlives the terminal that started it — manage it with
+`kapi-ctl`, not the terminal. One engine at a time: `kapi-up` refuses
+while a live instance holds its control socket.
+
+## What talks to what
+
+Kapitsa's control plane is a **Unix domain socket** per instance,
+`$KAPITSA_HOME/run/<instance>.sock` (default `~/.cache/kapitsa`),
+speaking protocol 1: HTTP/1.1 over AF_UNIX — `GET /status`, `GET /models`,
+`GET /events` (SSE), `POST /stop`, `POST /model`. All three scripts read
+that socket; `KAPI_SOCKET` or `--socket` names one instance, else the
+first live `run/*.sock` answers. The inference port (default 8000) serves
+the OpenAI/Anthropic/Ollama APIs — that is what pi points at, not these
+scripts.
+
+`kapi-tel` renders what `/status` carries: state, model, GPU memory
+(budget/allocated/weights/kv), per-slot tokens, the ram + SSD prefix
+caches with their hits, draft decoding (tokens per cycle and the drafted
+share, from the change between two ticks), and active requests.
+
+## Model menu (per box)
+
+`models.list` (gitignored, beside the scripts) is this box's menu:
+`alias | label` per line, first entry is the `kapi-up` default. Copy
+`models.list.example` and edit — hardware differs per box. Aliases are
+Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
+…), not HF ids; `kapitsa doctor` prints what fits this Mac.
+
+## Layout & state
+
+| Path | What |
+| --- | --- |
+| `~/Library/Logs/kapi-tel/serve-<port>.log` | server output (kapi-up starts) |
+| `~/Library/Logs/kapi-tel/serve-<port>.pid` | pid, written by `kapi-up` |
+| `~/.cache/kapitsa/run/*.sock` | instance control sockets (Kapitsa's own) |
+| `models.list` | per-box menu (gitignored; format above) |
+
+## Repo contents
+
+- `setup.sh` — one-shot install / update (engine + scripts) for a fresh Mac
+- `kapi-ctl` — instance control: status / models / stop / logs
+- `kapi-up` — the everyday launcher: background serve + ready-wait + endpoint lines
+- `kapi-tel` — live /status dashboard (control socket, protocol 1)
+- `tests/` — a fake Kapitsa on a real Unix socket + the two test scripts
+
+## Not yet (the M5 box picks these up)
+
+- pi `models.json` wiring (`splash-up` does this for splash; kapi-up only
+  prints the hint line)
+- `kapi-webui` / `kapi-mirror` (splash-webui's page + mirrors)
+- API-key management (Kapitsa's `--api-key` and the engine-view token)

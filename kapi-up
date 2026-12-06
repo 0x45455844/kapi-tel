@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""kapi-up: start a Kapitsa server in the background, shaped after splash-up.
+
+  kapi-up                     start with --model from models.list's first
+                              entry (next to this script), else `35b`
+  kapi-up --model super-vl    start that catalog model
+  kapi-up --port 8100 --context 128k --slots 2
+  kapi-up --private           127.0.0.1 only (kapitsa's default binds 0.0.0.0)
+  kapi-up --wait 900          first start downloads gigabytes; wait longer
+
+Logs and pid: ~/Library/Logs/kapi-tel/serve-<port>.{log,pid}. Waits for the
+instance's control socket to report state `ready` (or `released`, which also
+serves — the next request loads), then prints the endpoint lines and exits.
+A live instance already holding the socket is refused: one engine at a time.
+
+Any argument after `--` is printed as a pi hint, not passed to the engine.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import http.client
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+LOG_DIR = Path.home() / "Library" / "Logs" / "kapi-tel"
+RUN_DIR = Path(os.environ.get("KAPITSA_HOME", Path.home() / ".cache" / "kapitsa")) / "run"
+DEFAULT_MODEL = "35b"
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path: str, timeout: float = 3.0):
+        super().__init__("localhost", timeout=timeout)
+        self._sock_path = path
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(self._sock_path)
+        self.sock = sock
+
+
+def live_instance() -> str | None:
+    """A socket whose /status answers protocol 1 — the ground truth that an
+    instance is up (a pidfile alone is not)."""
+    for path in sorted(glob.glob(str(RUN_DIR / "*.sock"))):
+        conn = UnixHTTPConnection(path, timeout=1.0)
+        try:
+            conn.request("GET", "/status")
+            response = conn.getresponse()
+            if response.status == 200:
+                if json.loads(response.read()).get("protocol") == 1:
+                    return path
+        except (OSError, json.JSONDecodeError):
+            continue
+        finally:
+            conn.close()
+    return None
+
+
+def default_model(repo: Path) -> str:
+    """models.list (gitignored, per box): `alias | label`, first entry wins."""
+    menu = repo / "models.list"
+    if menu.exists():
+        for raw in menu.read_text().splitlines():
+            entry = raw.split("#", 1)[0].strip()
+            if entry:
+                return entry.split("|", 1)[0].strip()
+    return DEFAULT_MODEL
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Start a Kapitsa server in the background.")
+    parser.add_argument("--model", default=None, help="catalog alias (default: models.list, else 35b)")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--context", default=None, help="e.g. 128k, 1m, max")
+    parser.add_argument("--slots", type=int, default=None)
+    parser.add_argument("--mem-budget", default=None, help="GB of GPU memory")
+    parser.add_argument("--private", action="store_true", help="127.0.0.1 only")
+    parser.add_argument("--wait", type=float, default=600, help="seconds to wait for ready")
+    parser.add_argument("--foreground", action="store_true", help="exec kapitsa serve instead")
+    args, _unknown = parser.parse_known_args()
+
+    repo = Path(__file__).resolve().parent
+    model = args.model or default_model(repo)
+    cmd = ["kapitsa", "serve", "--model", model, "--port", str(args.port)]
+    if args.context:
+        cmd += ["--context", args.context]
+    if args.slots:
+        cmd += ["--slots", str(args.slots)]
+    if args.mem_budget:
+        cmd += ["--mem-budget", args.mem_budget]
+    if args.private:
+        cmd += ["--private"]
+
+    existing = live_instance()
+    if existing and not args.foreground:
+        print(f"kapi-up: a Kapitsa instance is already live ({existing}). "
+              "One engine at a time — kapi-ctl status, or kapi-ctl stop first.",
+              file=sys.stderr)
+        return 1
+
+    if args.foreground:
+        os.execvp(cmd[0], cmd)
+
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = LOG_DIR / f"serve-{args.port}.log"
+    pid_path = LOG_DIR / f"serve-{args.port}.pid"
+    with log_path.open("ab") as log:
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
+    pid_path.write_text(str(proc.pid))
+    print(f"kapi-up: started {model} on :{args.port} (pid {proc.pid}), log {log_path}")
+
+    deadline = time.time() + args.wait
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            print(f"kapi-up: kapitsa serve exited {proc.returncode} — last log lines:",
+                  file=sys.stderr)
+            tail = log_path.read_text(errors="replace").splitlines()[-15:]
+            print("\n".join(tail), file=sys.stderr)
+            pid_path.unlink(missing_ok=True)
+            return 1
+        for path in sorted(glob.glob(str(RUN_DIR / "*.sock"))):
+            conn = UnixHTTPConnection(path, timeout=2.0)
+            try:
+                conn.request("GET", "/status")
+                response = conn.getresponse()
+                if response.status != 200:
+                    continue
+                status = json.loads(response.read())
+            except (OSError, json.JSONDecodeError):
+                continue
+            finally:
+                conn.close()
+            if status.get("protocol") != 1:
+                continue
+            state = status.get("state")
+            if state in ("ready", "released"):
+                print(f"kapi-up: ready — {status.get('api_url', f'http://127.0.0.1:{args.port}')}"
+                      f" (model {model}, state {state})")
+                print(f"  curl:  {status.get('api_url', '')}/v1/chat/completions")
+                print(f"  pi:    base URL {status.get('api_url', '')}/v1, "
+                      "model " + str((status.get('model') or {}).get('id', model)))
+                print(f"  watch: kapi-tel   ·   stop: kapi-ctl stop")
+                return 0
+            if state == "stopping":
+                print("kapi-up: instance is stopping — refusing to wait on it", file=sys.stderr)
+                return 1
+        time.sleep(2.0)
+
+    print(f"kapi-up: not ready after {args.wait:.0f}s — still waiting? "
+          f"watch with: kapi-tel   log: {log_path}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
