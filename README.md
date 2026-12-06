@@ -37,6 +37,7 @@ kapi-ctl status            # the instance's /status (control socket)
 kapi-ctl models            # downloaded models, fit plans, stale flags
 kapi-ctl stop              # graceful: 202, exit 0, socket removed
 kapi-ctl logs [PORT]       # tail the serve log of a kapi-up start
+kapi-ctl key [PORT]        # the per-port API key (read-only; kapi-up generates)
 kapi-tel                   # live dashboard: memory, slots, caches, drafts
 kapi-tel --once            # single snapshot
 kapi-tel --json            # raw /status
@@ -76,6 +77,7 @@ Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
 | --- | --- |
 | `~/Library/Logs/kapi-tel/serve-<port>.log` | server output (kapi-up starts) |
 | `~/Library/Logs/kapi-tel/serve-<port>.pid` | pid, written by `kapi-up` |
+| `~/Library/Application Support/kapi-tel/api-keys/<port>` | per-port API key (generated once by `kapi-up`, `0600`; `kapi-ctl key` reads it) |
 | `~/.cache/kapitsa/run/*.sock` | instance control sockets (Kapitsa's own) |
 | `models.list` | per-box menu (gitignored; format above) |
 
@@ -89,7 +91,8 @@ Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
 
 ## Not yet (the M5 box picks these up)
 
-- pi `models.json` wiring (`splash-up` does this for splash; kapi-up only
-  prints the hint line)
+- pi `models.json` auto-wiring (`splash-up` keeps the row's id on what it
+  serves; kapi-up only prints the hint line — the provider entry is wired
+  by hand)
 - `kapi-webui` / `kapi-mirror` (splash-webui's page + mirrors)
-- API-key management (Kapitsa's `--api-key` and the engine-view token)
+- the engine-view token (`run/<instance>.token`, for `GET /engine`)

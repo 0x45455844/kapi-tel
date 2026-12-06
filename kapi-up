@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 
 LOG_DIR = Path.home() / "Library" / "Logs" / "kapi-tel"
+KEY_DIR = Path.home() / "Library" / "Application Support" / "kapi-tel" / "api-keys"
 RUN_DIR = Path(os.environ.get("KAPITSA_HOME", Path.home() / ".cache" / "kapitsa")) / "run"
 DEFAULT_MODEL = "35b"
 
@@ -76,6 +77,27 @@ def default_model(repo: Path) -> str:
     return DEFAULT_MODEL
 
 
+def ensure_api_key(port: int) -> str:
+    """The per-port API key, the splash-ctl convention: $KAPI_API_KEY if set,
+    else the key file (generated once here — `up` is the generator, so the
+    running server is always handed the key; `kapi-ctl key` only reads)."""
+    env = os.environ.get("KAPI_API_KEY")
+    if env:
+        return env
+    key_file = KEY_DIR / str(port)
+    if key_file.exists():
+        return key_file.read_text().strip()
+    KEY_DIR.mkdir(parents=True, exist_ok=True)
+    old_umask = os.umask(0o077)
+    try:
+        key = subprocess.run(["openssl", "rand", "-hex", "16"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        key_file.write_text(key + "\n")
+    finally:
+        os.umask(old_umask)
+    return key
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start a Kapitsa server in the background.")
     parser.add_argument("--model", default=None, help="catalog alias (default: models.list, else 35b)")
@@ -87,11 +109,15 @@ def main() -> int:
     parser.add_argument("--private", action="store_true", help="127.0.0.1 only")
     parser.add_argument("--wait", type=float, default=600, help="seconds to wait for ready")
     parser.add_argument("--foreground", action="store_true", help="exec kapitsa serve instead")
+    parser.add_argument("--no-key", action="store_true",
+                        help="start without an API key (loopback only in practice)")
     args, _unknown = parser.parse_known_args()
 
     repo = Path(__file__).resolve().parent
     model = args.model or default_model(repo)
     cmd = ["kapitsa", "serve", "--model", model, "--port", str(args.port)]
+    if not args.no_key:
+        cmd += ["--api-key", ensure_api_key(args.port)]
     if args.context:
         cmd += ["--context", args.context]
     if args.slots:

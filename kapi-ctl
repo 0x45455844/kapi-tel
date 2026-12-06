@@ -4,6 +4,9 @@
   kapi-ctl status          the instance's /status, pretty-printed
   kapi-ctl stop            POST /stop — graceful, exit 0, socket removed
   kapi-ctl models          models downloaded on this Mac, with fit plans
+  kapi-ctl key [PORT]      print the per-port API key (READ-ONLY: kapi-up
+                           generates it; a reader that generated would create
+                           a key the running server was never handed)
   kapi-ctl logs [PORT]     tail this repo's serve log for a port kapi-up
                            started (else: `kapitsa logs`)
 
@@ -21,6 +24,9 @@ import os
 import socket
 import sys
 from pathlib import Path
+
+
+KEY_DIR = Path.home() / "Library" / "Application Support" / "kapi-tel" / "api-keys"
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -83,7 +89,22 @@ def main() -> int:
     sub.add_parser("models", help="downloaded models and fit plans")
     logs = sub.add_parser("logs", help="tail the serve log of a kapi-up start")
     logs.add_argument("port", nargs="?", default="8000")
+    key = sub.add_parser("key", help="print the per-port API key (read-only)")
+    key.add_argument("port", nargs="?", default=os.environ.get("KAPI_PORT", "8000"))
     args = parser.parse_args()
+
+    if args.command == "key":
+        env = os.environ.get("KAPI_API_KEY")
+        if env:
+            print(env)
+            return 0
+        key_file = KEY_DIR / str(args.port)
+        if not key_file.exists():
+            print(f"kapi-ctl: no key file at {key_file} — kapi-up generates it "
+                  "on first start", file=sys.stderr)
+            return 1
+        print(key_file.read_text().strip())
+        return 0
 
     if args.command == "logs":
         log = Path.home() / "Library/Logs/kapi-tel" / f"serve-{args.port}.log"
