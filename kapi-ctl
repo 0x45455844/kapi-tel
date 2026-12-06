@@ -29,6 +29,19 @@ from pathlib import Path
 KEY_DIR = Path.home() / "Library" / "Application Support" / "kapi-tel" / "api-keys"
 
 
+def tune_port() -> str:
+    """The box's standing port: tune.local (gitignored, beside the scripts)
+    wins over $KAPI_PORT, the splash-tel convention."""
+    repo = Path(__file__).resolve().parent
+    tune = repo / "tune.local"
+    if tune.exists():
+        for raw in tune.read_text().splitlines():
+            entry = raw.split("#", 1)[0].strip()
+            if entry.startswith("KAPI_PORT="):
+                return entry.partition("=")[2].strip()
+    return os.environ.get("KAPI_PORT", "8000")
+
+
 class UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, path: str, timeout: float = 5.0):
         super().__init__("localhost", timeout=timeout)
@@ -88,10 +101,12 @@ def main() -> int:
     sub.add_parser("stop", help="stop the instance (graceful)")
     sub.add_parser("models", help="downloaded models and fit plans")
     logs = sub.add_parser("logs", help="tail the serve log of a kapi-up start")
-    logs.add_argument("port", nargs="?", default="8000")
+    logs.add_argument("port", nargs="?", default=None)
     key = sub.add_parser("key", help="print the per-port API key (read-only)")
-    key.add_argument("port", nargs="?", default=os.environ.get("KAPI_PORT", "8000"))
+    key.add_argument("port", nargs="?", default=None)
     args = parser.parse_args()
+    if getattr(args, "port", None) is None:
+        args.port = tune_port()
 
     if args.command == "key":
         env = os.environ.get("KAPI_API_KEY")

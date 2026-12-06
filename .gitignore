@@ -3,5 +3,9 @@
 models.list
 # Session scratch: never for git.
 .scratch/
+# Per-box standing decisions (NAME=value), the splash-tel convention: the file
+# wins over an export, `mv tune.local tune.local.off` starts without it once.
+tune.local
+tune.local.*
 .DS_Store
 __pycache__/

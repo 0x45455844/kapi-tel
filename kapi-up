@@ -36,6 +36,23 @@ RUN_DIR = Path(os.environ.get("KAPITSA_HOME", Path.home() / ".cache" / "kapitsa"
 DEFAULT_MODEL = "35b"
 
 
+def tune_values(repo: Path) -> dict:
+    """tune.local (gitignored, beside the scripts): one NAME=value per line —
+    the box's standing decisions, the splash-tel convention. The file wins
+    over an export (a standing decision outranks one shell's); --port on the
+    command line wins over the file; `mv tune.local tune.local.off` starts
+    without it once."""
+    values = {}
+    tune = repo / "tune.local"
+    if tune.exists():
+        for raw in tune.read_text().splitlines():
+            entry = raw.split("#", 1)[0].strip()
+            if entry and "=" in entry:
+                name, _, value = entry.partition("=")
+                values[name.strip()] = value.strip()
+    return values
+
+
 class UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, path: str, timeout: float = 3.0):
         super().__init__("localhost", timeout=timeout)
@@ -101,8 +118,8 @@ def ensure_api_key(port: int) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start a Kapitsa server in the background.")
     parser.add_argument("--model", default=None, help="catalog alias (default: models.list, else 35b)")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("KAPI_PORT", "8000")),
-                        help="listen port (default: $KAPI_PORT or 8000)")
+    parser.add_argument("--port", type=int, default=None,
+                        help="listen port (default: tune.local, else $KAPI_PORT, else 8000)")
     parser.add_argument("--context", default=None, help="e.g. 128k, 1m, max")
     parser.add_argument("--slots", type=int, default=None)
     parser.add_argument("--mem-budget", default=None, help="GB of GPU memory")
@@ -114,10 +131,12 @@ def main() -> int:
     args, _unknown = parser.parse_known_args()
 
     repo = Path(__file__).resolve().parent
+    tune = tune_values(repo)
+    port = args.port or int(tune.get("KAPI_PORT") or os.environ.get("KAPI_PORT") or 8000)
     model = args.model or default_model(repo)
-    cmd = ["kapitsa", "serve", "--model", model, "--port", str(args.port)]
+    cmd = ["kapitsa", "serve", "--model", model, "--port", str(port)]
     if not args.no_key:
-        cmd += ["--api-key", ensure_api_key(args.port)]
+        cmd += ["--api-key", ensure_api_key(port)]
     if args.context:
         cmd += ["--context", args.context]
     if args.slots:
@@ -138,13 +157,13 @@ def main() -> int:
         os.execvp(cmd[0], cmd)
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    log_path = LOG_DIR / f"serve-{args.port}.log"
-    pid_path = LOG_DIR / f"serve-{args.port}.pid"
+    log_path = LOG_DIR / f"serve-{port}.log"
+    pid_path = LOG_DIR / f"serve-{port}.pid"
     with log_path.open("ab") as log:
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
     pid_path.write_text(str(proc.pid))
-    print(f"kapi-up: started {model} on :{args.port} (pid {proc.pid}), log {log_path}")
+    print(f"kapi-up: started {model} on :{port} (pid {proc.pid}), log {log_path}")
 
     deadline = time.time() + args.wait
     while time.time() < deadline:
@@ -171,10 +190,10 @@ def main() -> int:
                 continue
             state = status.get("state")
             if state in ("ready", "released"):
-                print(f"kapi-up: ready — {status.get('api_url', f'http://127.0.0.1:{args.port}')}"
-                      f" (model {model}, state {state})")
-                print(f"  curl:  {status.get('api_url', '')}/v1/chat/completions")
-                print(f"  pi:    base URL {status.get('api_url', '')}/v1, "
+                api = status.get("api_url") or f"http://127.0.0.1:{port}"
+                print(f"kapi-up: ready — {api} (model {model}, state {state})")
+                print(f"  curl:  {api}/v1/chat/completions")
+                print(f"  pi:    base URL {api}/v1, "
                       "model " + str((status.get('model') or {}).get('id', model)))
                 print(f"  watch: kapi-tel   ·   stop: kapi-ctl stop")
                 return 0

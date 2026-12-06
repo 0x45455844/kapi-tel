@@ -1,6 +1,6 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 94 / 4.0 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 100 / 4.7 KB → ok. Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
@@ -32,6 +32,7 @@ kapi-up                    # --model from models.list's first entry, else 35b
 kapi-up --private          # 127.0.0.1 only (kapitsa's default binds 0.0.0.0)
 kapi-up --port 8100 --context 128k --slots 2
 KAPI_PORT=8300 kapi-up     # port from the environment (per-box default)
+kapi-up                    # port from tune.local when set (see below)
 kapi-up --foreground       # exec kapitsa serve in this terminal instead
 kapi-ctl status            # the instance's /status (control socket)
 kapi-ctl models            # downloaded models, fit plans, stale flags
@@ -78,6 +79,7 @@ Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
 | `~/Library/Logs/kapi-tel/serve-<port>.log` | server output (kapi-up starts) |
 | `~/Library/Logs/kapi-tel/serve-<port>.pid` | pid, written by `kapi-up` |
 | `~/Library/Application Support/kapi-tel/api-keys/<port>` | per-port API key (generated once by `kapi-up`, `0600`; `kapi-ctl key` reads it) |
+| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port. The file wins over an export, `--port` wins over the file, `mv tune.local tune.local.off` starts without it once (the splash-tel convention) |
 | `~/.cache/kapitsa/run/*.sock` | instance control sockets (Kapitsa's own) |
 | `models.list` | per-box menu (gitignored; format above) |
 
