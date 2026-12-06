@@ -31,6 +31,7 @@ kapi-up --model 35b        # engine up + verified; prints the endpoint lines
 kapi-up                    # --model from models.list's first entry, else 35b
 kapi-up --private          # 127.0.0.1 only (kapitsa's default binds 0.0.0.0)
 kapi-up --port 8100 --context 128k --slots 2
+KAPI_PORT=8300 kapi-up     # port from the environment (per-box default)
 kapi-up --foreground       # exec kapitsa serve in this terminal instead
 kapi-ctl status            # the instance's /status (control socket)
 kapi-ctl models            # downloaded models, fit plans, stale flags

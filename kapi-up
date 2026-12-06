@@ -79,7 +79,8 @@ def default_model(repo: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start a Kapitsa server in the background.")
     parser.add_argument("--model", default=None, help="catalog alias (default: models.list, else 35b)")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--port", type=int, default=int(os.environ.get("KAPI_PORT", "8000")),
+                        help="listen port (default: $KAPI_PORT or 8000)")
     parser.add_argument("--context", default=None, help="e.g. 128k, 1m, max")
     parser.add_argument("--slots", type=int, default=None)
     parser.add_argument("--mem-budget", default=None, help="GB of GPU memory")
