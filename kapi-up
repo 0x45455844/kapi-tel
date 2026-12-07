@@ -81,7 +81,9 @@ def live_instance() -> str | None:
             if response.status == 200:
                 if json.loads(response.read()).get("protocol") == 1:
                     return path
-        except (OSError, json.JSONDecodeError):
+        except (OSError, http.client.HTTPException, json.JSONDecodeError):
+            # A socket mid-shutdown dies between header and body: that is
+            # IncompleteRead, an HTTPException, not an OSError (KA1).
             continue
         finally:
             conn.close()
@@ -232,7 +234,8 @@ def main() -> int:
                 if response.status != 200:
                     continue
                 status = json.loads(response.read())
-            except (OSError, json.JSONDecodeError):
+            except (OSError, http.client.HTTPException, json.JSONDecodeError):
+                # The same mid-shutdown death inside the ready-wait loop (KA1).
                 continue
             finally:
                 conn.close()

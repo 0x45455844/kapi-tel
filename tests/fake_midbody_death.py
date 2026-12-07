@@ -10,6 +10,13 @@ cannot produce this deterministically (a clean exit removes the socket before
 the poll), which is why the flake hid.
 
   fake_midbody_death.py --socket PATH [--model M --port P]
+                        [--die-on-poll N] [--status-protocol N]
+
+--die-on-poll N (default 3): the Nth /status poll sends headers with a large
+Content-Length, part of a body, and os._exit()s — polls before it answer in
+full. --status-protocol N (default 1): the protocol field the full answers
+carry; 0 makes a live_instance() read skip the socket instead of accepting it
+(the ready-wait-loop test plants the death on a poll AFTER the skip).
 """
 
 from __future__ import annotations
@@ -26,6 +33,8 @@ def main() -> int:
     parser.add_argument("--socket", required=True)
     parser.add_argument("--model", default="midbody-model")
     parser.add_argument("--port", default="8013")
+    parser.add_argument("--die-on-poll", type=int, default=3)
+    parser.add_argument("--status-protocol", type=int, default=1)
     args = parser.parse_args()
 
     try:
@@ -52,8 +61,9 @@ def main() -> int:
             first = head.split(b"\r\n", 1)[0].decode(errors="replace")
             if first.startswith("GET /status"):
                 polls += 1
-                if polls <= 2:  # discovery, then restart's config read
-                    body = json.dumps({"protocol": 1, "state": "ready",
+                if polls < args.die_on_poll:  # full answers until the kill
+                    body = json.dumps({"protocol": args.status_protocol,
+                                       "state": "ready",
                                        "config": config}).encode()
                     conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                                  b"Content-Length: " + str(len(body)).encode()

@@ -192,6 +192,61 @@ grep -q "no such choice" "$scratch/tty.out" 2>/dev/null \
     || { echo "FAIL: bad choice: $(cat "$scratch/tty.out" 2>/dev/null | tr -d '\r')" >&2; fail=1; }
 rm -f "$scratch/bin/models.list"
 
+# --- KA1: the two mid-shutdown catch sites -------------------------------------
+# A socket whose server dies between header and body raises IncompleteRead —
+# an HTTPException, not an OSError. Site 1: live_instance()'s probe; site 2:
+# the ready-wait loop's own poll. Both must skip and answer, never traceback.
+
+# Site 1 — the run-dir socket dies on its FIRST poll (live_instance's own).
+runA="$scratch/ka1a"
+mkdir -p "$runA/bin" "$runA/kapitsa/run"
+cp "$repo/kapi-up" "$runA/bin/kapi-up"
+cp "$scratch/bin/kapitsa" "$runA/bin/kapitsa"
+python3 "$here/fake_midbody_death.py" --socket "$runA/kapitsa/run/default.sock" \
+    --die-on-poll 1 2>/dev/null &
+mb_a=$!
+for _ in $(seq 1 50); do
+    [ -S "$runA/kapitsa/run/default.sock" ] && break
+    sleep 0.1
+done
+(cd "$runA/bin" && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$runA" \
+    KAPITSA_HOME="$runA/kapitsa" PATH="$runA/bin:$PATH" \
+    KAPI_ARGS="$runA/args" python3 kapi-up) >"$runA/out" 2>&1
+kill $mb_a 2>/dev/null
+if grep -q "Traceback" "$runA/out"; then
+    echo "FAIL: KA1 site 1: live_instance tracebacks on a mid-body death" >&2; fail=1
+elif [ -f "$runA/args" ]; then
+    echo "ok: KA1 site 1: live_instance skips a mid-body death and starts"
+else
+    echo "FAIL: KA1 site 1: no start recorded: $(cat "$runA/out")" >&2; fail=1
+fi
+
+# Site 2 — the ready-wait loop. live_instance SKIPS the socket (protocol 0),
+# the fake kapitsa lingers a second, and the loop's own poll meets the death.
+runB="$scratch/ka1b"
+mkdir -p "$runB/bin" "$runB/kapitsa/run"
+cp "$repo/kapi-up" "$runB/bin/kapi-up"
+printf '#!/bin/sh\nsleep 1\necho "$@" > "$KAPI_ARGS"\n' > "$runB/bin/kapitsa"
+chmod +x "$runB/bin/kapitsa"
+python3 "$here/fake_midbody_death.py" --socket "$runB/kapitsa/run/default.sock" \
+    --status-protocol 0 --die-on-poll 2 2>/dev/null &
+mb_b=$!
+for _ in $(seq 1 50); do
+    [ -S "$runB/kapitsa/run/default.sock" ] && break
+    sleep 0.1
+done
+(cd "$runB/bin" && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$runB" \
+    KAPITSA_HOME="$runB/kapitsa" PATH="$runB/bin:$PATH" \
+    KAPI_ARGS="$runB/args" python3 kapi-up) >"$runB/out" 2>&1
+kill $mb_b 2>/dev/null
+if grep -q "Traceback" "$runB/out"; then
+    echo "FAIL: KA1 site 2: the ready-wait loop tracebacks on a mid-body death" >&2; fail=1
+elif [ -f "$runB/args" ]; then
+    echo "ok: KA1 site 2: the ready-wait loop survives and reports the exit"
+else
+    echo "FAIL: KA1 site 2: no start recorded: $(cat "$runB/out")" >&2; fail=1
+fi
+
 # R1-F1's pin: an exported KAPI_CONTEXT must not leak into ANY case — the suite
 # passes with the variable exported in the outer shell (the reviewer demonstrated
 # the old test failing spuriously this way). KAPI_SUITE_PINNED terminates the
