@@ -3,8 +3,8 @@
 
   kapi-up                     on a terminal: the menu — pick from this box's
                               models.list (next to this script, gitignored),
-                              [1] the default, or paste a catalog alias / HF
-                              repo id. No tty: the first menu entry, else `35b`
+                              [1] the default, or paste an HF repo id
+                              (org/repo). No tty: the first menu entry, else `35b`
   kapi-up --model super-vl    start that catalog model (wins over the menu)
   KAPI_MODEL=super-vl kapi-up the same, from the environment
   kapi-up --port 8100 --context 128k --slots 2
@@ -115,9 +115,9 @@ def pick_model(entries: list[tuple[str, str]], box_default: str) -> str:
             print(f"  {i}) {alias:<16} {label}")
     else:
         print("  (no models.list yet — stock default.)")
-        print("   Add 'alias | label' lines there to build this box's menu.)")
+        print("   Add 'alias | label' lines there to build this box's menu.")
     try:
-        pick = input("kapi-up: choice [1], or paste a catalog alias / HF repo id: ").strip()
+        pick = input("kapi-up: choice [1], or paste an HF repo id (org/repo): ").strip()
     except EOFError:
         pick = ""
     if not pick:
@@ -127,11 +127,11 @@ def pick_model(entries: list[tuple[str, str]], box_default: str) -> str:
         if 1 <= n <= len(entries):
             return entries[n - 1][0]
         raise SystemExit(f"kapi-up: no such choice: '{pick}' "
-                         f"(list has {len(entries)} entries; or paste a catalog alias / HF repo id)")
+                         f"(list has {len(entries)} entries; or paste an HF repo id (org/repo))")
     if "/" in pick:
         return pick
     raise SystemExit(f"kapi-up: no such choice: '{pick}' "
-                     "(a number, or a catalog alias / HF repo id)")
+                     "(a number, or an HF repo id (org/repo))")
 
 
 def ensure_api_key(port: int) -> str:

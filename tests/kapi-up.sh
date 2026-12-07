@@ -39,13 +39,16 @@ write_tune() {
 }
 
 # run_kapiup [extra env assignments...] — the recorded argv lands in $scratch/args.
-# env -u KAPI_CONTEXT first: the suite is hermetic whatever the outer shell exports
-# (R1-F1 — an exported KAPI_CONTEXT made the bare-start case fail spuriously);
-# a later NAME=value assignment in the same env call still wins over the -u.
+# env -u first: the suite is hermetic whatever the outer shell exports — both
+# standing seams (R1-F1 of the context round: an exported KAPI_CONTEXT made the
+# bare-start case fail spuriously; R1-F1 of the menu round: an exported
+# KAPI_MODEL made three menu cases fail). A later NAME=value assignment in the
+# same env call still wins over the -u.
 run_kapiup() {
     rm -f "$scratch/args"
     (cd "$scratch/bin" \
-        && env -u KAPI_CONTEXT HOME="$scratch" KAPITSA_HOME="$scratch/kapitsa" \
+        && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$scratch" \
+               KAPITSA_HOME="$scratch/kapitsa" \
                PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" "$@" \
                python3 kapi-up) >"$scratch/out" 2>&1
 }
@@ -76,7 +79,8 @@ grep -q -- "--context 420k" "$scratch/args" \
 write_tune "KAPI_CONTEXT=420k"
 # (the CLI case needs the flag on kapi-up itself, not on env)
 (cd "$scratch/bin" \
-    && env -u KAPI_CONTEXT HOME="$scratch" KAPITSA_HOME="$scratch/kapitsa" \
+    && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$scratch" \
+           KAPITSA_HOME="$scratch/kapitsa" \
            PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" \
            python3 kapi-up --context 128k) >"$scratch/out" 2>&1
 grep -q -- "--context 128k" "$scratch/args" && ! grep -q -- "420k" "$scratch/args" \
@@ -119,9 +123,14 @@ run_tty() {  # run_tty <text-to-feed>
 import os, pty, select, subprocess, sys, time
 feed = sys.argv[1]
 scratch = os.environ["KAPI_TEST_SCRATCH"]
-env = dict(os.environ,
+base = dict(os.environ)
+# The tty path is hermetic too: both standing seams stripped from the inherited
+# environment (menu round R1-F1 — an exported KAPI_MODEL made three cases fail).
+base.pop("KAPI_CONTEXT", None)
+base.pop("KAPI_MODEL", None)
+env = dict(base,
            HOME=scratch, KAPITSA_HOME=scratch + "/kapitsa",
-           PATH=scratch + "/bin:" + os.environ["PATH"],
+           PATH=scratch + "/bin:" + base["PATH"],
            KAPI_ARGS=scratch + "/args")
 master, slave = pty.openpty()
 p = subprocess.Popen([scratch + "/bin/kapi-up"], stdin=slave, stdout=slave,
@@ -188,10 +197,10 @@ rm -f "$scratch/bin/models.list"
 # the old test failing spuriously this way). KAPI_SUITE_PINNED terminates the
 # re-entry: the inner run skips the pin, so the recursion is one level deep.
 if [ -z "${KAPI_SUITE_PINNED:-}" ]; then
-    if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k sh "$0" >/dev/null 2>&1; then
-        echo "ok: the suite is hermetic against an exported KAPI_CONTEXT"
+    if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k KAPI_MODEL=delta sh "$0" >/dev/null 2>&1; then
+        echo "ok: the suite is hermetic against exported KAPI_CONTEXT and KAPI_MODEL"
     else
-        echo "FAIL: an exported KAPI_CONTEXT broke the suite" >&2; fail=1
+        echo "FAIL: exported KAPI_CONTEXT/KAPI_MODEL broke the suite" >&2; fail=1
     fi
 fi
 

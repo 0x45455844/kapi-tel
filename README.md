@@ -1,6 +1,6 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 111 / 5.5 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 111 / 5.6 KB → ok. Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
@@ -20,9 +20,9 @@ cd kapi-tel
 ./setup.sh
 ```
 
-`setup.sh` SYMLINKS the scripts into `~/.local/bin` (the splash-tel shape:
-the scripts resolve their own directory for `tune.local` and `models.list` —
-a copy orphans both), then the engine
+`setup.sh` SYMLINKS the scripts into `~/.local/bin` (the scripts resolve their
+own directory for `tune.local` and `models.list` — a copy would orphan both
+beside `~/.local/bin`, where neither lives), then the engine
 (brew tap), checks PATH, and prints the next step. Idempotent — re-run
 after a `git pull`. It does NOT download a model; the first `kapi-up` does.
 
