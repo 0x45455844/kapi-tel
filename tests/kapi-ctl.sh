@@ -1,5 +1,7 @@
 #!/bin/sh
-# tests/kapi-ctl.sh — status / models / stop against the fake control socket.
+# tests/kapi-ctl.sh — status / models / stop / up / restart against the fake
+# control socket. up/restart run a FAKE sibling kapi-up (the real one would
+# launch the engine): the sibling-behind-this-script rule is what they prove.
 
 set -u
 
@@ -59,5 +61,50 @@ err=$(HOME="$scratch" python3 "$repo/kapi-ctl" logs 9999 2>&1) && fail=1
 printf '%s' "$err" | grep -q "kapitsa logs" \
     && echo "ok: logs without a file hints at kapitsa logs" \
     || { echo "FAIL: logs hint: $err" >&2; fail=1; }
+
+# --- up / restart: the sibling kapi-up rule ---------------------------------
+# A copy of kapi-ctl in a scratch dir whose sibling kapi-up is a recorder:
+# the pair-beside-the-script rule is the claim, so the fake must sit where
+# the real install would — next to the script being run.
+mkdir -p "$scratch/bin"
+cp "$repo/kapi-ctl" "$scratch/bin/kapi-ctl"
+cat > "$scratch/bin/kapi-up" <<'FAKE'
+#!/bin/sh
+echo "$@" > "$KAPI_UP_ARGS"
+FAKE
+chmod +x "$scratch/bin/kapi-up"
+
+export KAPI_UP_ARGS="$scratch/up.args"
+python3 "$scratch/bin/kapi-ctl" up --model 27b --port 8123 || fail=1
+grep -q -- "--model 27b --port 8123" "$scratch/up.args" \
+    && echo "ok: up forwards every argument to the sibling kapi-up" \
+    || { echo "FAIL: up argv: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
+
+# restart with a live instance: stop it, then resume the SAME shape from the
+# running /status config (35b on 8000, context 256k, 2 slots).
+sock2="$scratch/restart.sock"
+python3 "$here/fake_kapitsa.py" --socket "$sock2" &
+echo $! > "$scratch/pid2"
+for _ in $(seq 1 50); do
+    [ -S "$sock2" ] && break
+    sleep 0.1
+done
+[ -S "$sock2" ] || { echo "FAIL: fake never listened (restart)" >&2; fail=1; }
+
+KAPI_SOCKET="$sock2" python3 "$scratch/bin/kapi-ctl" restart || fail=1
+[ -S "$sock2" ] && { echo "FAIL: socket survived restart" >&2; fail=1; } \
+    || echo "ok: restart stopped the live instance"
+grep -q -- "--model 35b --port 8000 --context 256k --slots 2" "$scratch/up.args" \
+    && echo "ok: restart resumes the running config" \
+    || { echo "FAIL: restart argv: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
+kill -KILL "$(cat "$scratch/pid2")" 2>/dev/null
+rm -f "$scratch/pid2"
+
+# restart with NO live instance: it starts rather than refusing.
+rm -f "$scratch/up.args"
+KAPI_SOCKET="$scratch/never.sock" python3 "$scratch/bin/kapi-ctl" restart 2>"$scratch/restart.err" || fail=1
+grep -q "no live instance" "$scratch/restart.err" \
+    && echo "ok: restart with nothing live just starts" \
+    || { echo "FAIL: restart cold: $(cat "$scratch/restart.err")" >&2; fail=1; }
 
 [ "$fail" = 0 ] && echo "PASS: kapi-ctl" || exit 1

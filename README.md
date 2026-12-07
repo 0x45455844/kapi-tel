@@ -1,6 +1,6 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 100 / 4.7 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 106 / 5.0 KB → ok. Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
@@ -37,6 +37,10 @@ kapi-up --foreground       # exec kapitsa serve in this terminal instead
 kapi-ctl status            # the instance's /status (control socket)
 kapi-ctl models            # downloaded models, fit plans, stale flags
 kapi-ctl stop              # graceful: 202, exit 0, socket removed
+kapi-ctl up [args…]        # start via kapi-up — every argument forwarded
+kapi-ctl restart [args…]   # stop, wait the socket out, kapi-up the SAME
+                           # model/port/context/slots the running /status
+                           # reported; nothing live → just starts
 kapi-ctl logs [PORT]       # tail the serve log of a kapi-up start
 kapi-ctl key [PORT]        # the per-port API key (read-only; kapi-up generates)
 kapi-tel                   # live dashboard: memory, slots, caches, drafts
@@ -86,7 +90,9 @@ Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
 ## Repo contents
 
 - `setup.sh` — one-shot install / update (engine + scripts) for a fresh Mac
-- `kapi-ctl` — instance control: status / models / stop / logs
+- `kapi-ctl` — instance control: status / models / stop / up / restart / logs / key
+  (`up`/`stop`/`restart` are pibar's tier-1 verbs on one ctl — the family
+  cold-start contract shells exactly these)
 - `kapi-up` — the everyday launcher: background serve + ready-wait + endpoint lines
 - `kapi-tel` — live /status dashboard (control socket, protocol 1)
 - `tests/` — a fake Kapitsa on a real Unix socket + the two test scripts

@@ -3,6 +3,12 @@
 
   kapi-ctl status          the instance's /status, pretty-printed
   kapi-ctl stop            POST /stop — graceful, exit 0, socket removed
+  kapi-ctl up [ARGS…]      start via the sibling kapi-up (every argument is
+                           forwarded) — the tier-1 `up` of the family ctl
+  kapi-ctl restart [ARGS…] stop the live instance, wait for its socket to go,
+                           then kapi-up the SAME model/port/context/slots its
+                           /status reported (extra ARGS forwarded); with no
+                           live instance it just starts
   kapi-ctl models          models downloaded on this Mac, with fit plans
   kapi-ctl key [PORT]      print the per-port API key (READ-ONLY: kapi-up
                            generates it; a reader that generated would create
@@ -21,8 +27,10 @@ import glob
 import http.client
 import json
 import os
+import shutil
 import socket
 import sys
+import time
 from pathlib import Path
 
 
@@ -67,7 +75,9 @@ def request(path: str, method: str, route: str, payload: dict | None = None,
         conn.close()
 
 
-def discover_socket(explicit: str | None) -> str:
+def find_socket(explicit: str | None) -> str | None:
+    """The first live protocol-1 socket, or None — `restart` needs the None
+    (nothing to stop, just start), the read verbs need the refusal."""
     candidates = []
     if explicit:
         candidates.append(explicit)
@@ -89,8 +99,69 @@ def discover_socket(explicit: str | None) -> str:
                     return path
             except json.JSONDecodeError:
                 continue
-    raise SystemExit("kapi-ctl: no live Kapitsa instance found; "
-                     "start one with: kapi-up --model 35b")
+    return None
+
+
+def discover_socket(explicit: str | None) -> str:
+    sock = find_socket(explicit)
+    if sock is None:
+        raise SystemExit("kapi-ctl: no live Kapitsa instance found; "
+                         "start one with: kapi-up --model 35b")
+    return sock
+
+
+def launcher() -> str:
+    """The sibling kapi-up: setup.sh installs the pair into the same directory,
+    and the repo keeps them beside each other, so the script's own directory
+    wins — a stale kapi-up elsewhere on PATH must not shadow the pair being
+    run. PATH is the fallback only."""
+    sibling = Path(__file__).resolve().parent / "kapi-up"
+    if sibling.exists():
+        return str(sibling)
+    found = shutil.which("kapi-up")
+    if found:
+        return found
+    raise SystemExit("kapi-ctl: no kapi-up beside this script or on PATH — "
+                     "run setup.sh")
+
+
+def restart(args) -> int:
+    """stop the live instance, wait for its socket to go, then kapi-up the
+    SAME shape it ran with (/status `config`). No live instance: just start.
+    Extra arguments ride through to kapi-up (its argparse lets the later
+    occurrence win, so an explicit --model here outranks the resumed one)."""
+    cmd = [launcher()]
+    sock = find_socket(args.socket)
+    if sock is None:
+        print("kapi-ctl: no live instance — starting", file=sys.stderr)
+    else:
+        config = {}
+        status, body = request(sock, "GET", "/status")
+        if status == 200:
+            try:
+                config = json.loads(body).get("config") or {}
+            except json.JSONDecodeError:
+                config = {}
+        for flag, key in (("--model", "model"), ("--port", "port"),
+                          ("--context", "context"), ("--slots", "slots")):
+            if config.get(key) is not None:
+                cmd += [flag, str(config[key])]
+        status, body = request(sock, "POST", "/stop", {})
+        if status != 202:
+            print(f"kapi-ctl: POST /stop -> {status}: {body.decode()}", file=sys.stderr)
+            return 1
+        deadline = time.time() + 30.0
+        while time.time() < deadline:
+            try:
+                request(sock, "GET", "/status", timeout=1.0)
+            except OSError:
+                break  # the socket is gone — the instance is exiting
+            time.sleep(0.5)
+        else:
+            print("kapi-ctl: the instance still answers 30s after stop — "
+                  "not starting a second one", file=sys.stderr)
+            return 1
+    return os.execvp(cmd[0], ["kapi-up", *cmd[1:], *args.args])
 
 
 def main() -> int:
@@ -99,12 +170,20 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="pretty-print /status")
     sub.add_parser("stop", help="stop the instance (graceful)")
+    # up/restart forward their arguments to kapi-up; REMAINDER cannot hold a
+    # leading `--flag` across a subparser boundary, so the forwarding tail is
+    # whatever parse_known_args leaves over (checked below for the other verbs).
+    sub.add_parser("up", help="start via kapi-up (arguments forwarded)")
+    sub.add_parser("restart", help="stop, then kapi-up the same shape")
     sub.add_parser("models", help="downloaded models and fit plans")
     logs = sub.add_parser("logs", help="tail the serve log of a kapi-up start")
     logs.add_argument("port", nargs="?", default=None)
     key = sub.add_parser("key", help="print the per-port API key (read-only)")
     key.add_argument("port", nargs="?", default=None)
-    args = parser.parse_args()
+    args, forwarded = parser.parse_known_args()
+    args.args = forwarded
+    if args.command not in ("up", "restart") and forwarded:
+        parser.error(f"{args.command}: unrecognized arguments: {' '.join(forwarded)}")
     if getattr(args, "port", None) is None:
         args.port = tune_port()
 
@@ -128,6 +207,11 @@ def main() -> int:
                   "by kapi-up, or the log moved. Try: kapitsa logs", file=sys.stderr)
             return 1
         os.execvp("tail", ["tail", "-n", "50", "-f", str(log)])
+
+    if args.command == "up":
+        return os.execvp(launcher(), ["kapi-up", *args.args])
+    if args.command == "restart":
+        return restart(args)
 
     sock = discover_socket(args.socket)
     if args.command == "status":
