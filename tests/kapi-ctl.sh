@@ -107,4 +107,25 @@ grep -q "no live instance" "$scratch/restart.err" \
     && echo "ok: restart with nothing live just starts" \
     || { echo "FAIL: restart cold: $(cat "$scratch/restart.err")" >&2; fail=1; }
 
+# restart survives the instance dying MID-RESPONSE (R1-F1): the wait loop's
+# /status poll raises IncompleteRead — an HTTPException, NOT an OSError — and
+# kapi-up must still run with the resumed config. The plain fake_kapitsa.py
+# cannot produce this deterministically (a clean exit removes the socket before
+# the poll ever sees a short body), so this section brings its own rigged fake.
+sock3="$scratch/midbody.sock"
+python3 "$here/fake_midbody_death.py" --socket "$sock3" --model midbody-model --port 8013 &
+echo $! > "$scratch/pid3"
+for _ in $(seq 1 50); do
+    [ -S "$sock3" ] && break
+    sleep 0.1
+done
+[ -S "$sock3" ] || { echo "FAIL: midbody fake never listened" >&2; fail=1; }
+
+KAPI_SOCKET="$sock3" python3 "$scratch/bin/kapi-ctl" restart 2>"$scratch/midbody.err" || fail=1
+grep -q -- "--model midbody-model --port 8013" "$scratch/up.args" \
+    && echo "ok: restart survives the mid-response death and resumes the config" \
+    || { echo "FAIL: midbody: $(cat "$scratch/midbody.err") | argv: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
+kill -KILL "$(cat "$scratch/pid3")" 2>/dev/null
+rm -f "$scratch/pid3"
+
 [ "$fail" = 0 ] && echo "PASS: kapi-ctl" || exit 1

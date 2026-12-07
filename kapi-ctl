@@ -91,7 +91,9 @@ def find_socket(explicit: str | None) -> str | None:
     for path in candidates:
         try:
             status, body = request(path, "GET", "/status", timeout=1.0)
-        except OSError:
+        except (OSError, http.client.HTTPException):
+            # A socket mid-shutdown can die between header and body: that is
+            # IncompleteRead, an HTTPException, not an OSError (R1-F3).
             continue
         if status == 200:
             try:
@@ -129,38 +131,48 @@ def restart(args) -> int:
     """stop the live instance, wait for its socket to go, then kapi-up the
     SAME shape it ran with (/status `config`). No live instance: just start.
     Extra arguments ride through to kapi-up (its argparse lets the later
-    occurrence win, so an explicit --model here outranks the resumed one)."""
+    occurrence win, so an explicit --model here outranks the resumed one).
+
+    An instance dying at ANY point in the stop path is the documented
+    "nothing live → just starts" case, never a traceback: the config read and
+    the stop POST are guarded (R1-F2), and the wait loop's poll catches the
+    mid-response death — IncompleteRead is an HTTPException, not an OSError
+    (R1-F1). kapi-up's own live_instance() check is the second guard against
+    a double start when the guard fires while the instance is still up."""
     cmd = [launcher()]
     sock = find_socket(args.socket)
     if sock is None:
         print("kapi-ctl: no live instance — starting", file=sys.stderr)
     else:
-        config = {}
-        status, body = request(sock, "GET", "/status")
-        if status == 200:
-            try:
-                config = json.loads(body).get("config") or {}
-            except json.JSONDecodeError:
-                config = {}
-        for flag, key in (("--model", "model"), ("--port", "port"),
-                          ("--context", "context"), ("--slots", "slots")):
-            if config.get(key) is not None:
-                cmd += [flag, str(config[key])]
-        status, body = request(sock, "POST", "/stop", {})
-        if status != 202:
-            print(f"kapi-ctl: POST /stop -> {status}: {body.decode()}", file=sys.stderr)
-            return 1
-        deadline = time.time() + 30.0
-        while time.time() < deadline:
-            try:
-                request(sock, "GET", "/status", timeout=1.0)
-            except OSError:
-                break  # the socket is gone — the instance is exiting
-            time.sleep(0.5)
-        else:
-            print("kapi-ctl: the instance still answers 30s after stop — "
-                  "not starting a second one", file=sys.stderr)
-            return 1
+        try:
+            config = {}
+            status, body = request(sock, "GET", "/status")
+            if status == 200:
+                try:
+                    config = json.loads(body).get("config") or {}
+                except json.JSONDecodeError:
+                    config = {}
+            for flag, key in (("--model", "model"), ("--port", "port"),
+                              ("--context", "context"), ("--slots", "slots")):
+                if config.get(key) is not None:
+                    cmd += [flag, str(config[key])]
+            status, body = request(sock, "POST", "/stop", {})
+            if status != 202:
+                print(f"kapi-ctl: POST /stop -> {status}: {body.decode()}", file=sys.stderr)
+                return 1
+            deadline = time.time() + 30.0
+            while time.time() < deadline:
+                try:
+                    request(sock, "GET", "/status", timeout=1.0)
+                except (OSError, http.client.HTTPException):
+                    break  # the socket is gone — or died mid-response (R1-F1)
+                time.sleep(0.5)
+            else:
+                print("kapi-ctl: the instance still answers 30s after stop — "
+                      "not starting a second one", file=sys.stderr)
+                return 1
+        except (OSError, http.client.HTTPException):
+            print("kapi-ctl: the instance died mid-stop — starting", file=sys.stderr)
     return os.execvp(cmd[0], ["kapi-up", *cmd[1:], *args.args])
 
 

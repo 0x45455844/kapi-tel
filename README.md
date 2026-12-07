@@ -1,6 +1,6 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 106 / 5.0 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 107 / 5.2 KB → ok. Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
@@ -95,7 +95,8 @@ Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
   cold-start contract shells exactly these)
 - `kapi-up` — the everyday launcher: background serve + ready-wait + endpoint lines
 - `kapi-tel` — live /status dashboard (control socket, protocol 1)
-- `tests/` — a fake Kapitsa on a real Unix socket + the two test scripts
+- `tests/` — a fake Kapitsa on a real Unix socket, a rigged one that dies
+  mid-response (the stop-wait loop's flake, pinned), + the two test scripts
 
 ## Not yet (the M5 box picks these up)
 
