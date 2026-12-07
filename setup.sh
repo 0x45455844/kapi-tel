@@ -21,11 +21,17 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 bin_dir="$HOME/.local/bin"
 
 # --- 1. Scripts ----------------------------------------------------------------
+# A SYMLINK, not a copy (the splash-tel shape): the scripts resolve their own
+# directory for tune.local and models.list — a copy would orphan both beside
+# ~/.local/bin, where neither lives, and the box would silently start the stock
+# default on the stock port (measured: a copied kapi-up began pulling 35b on
+# :8000 while the box's menu and tune file sat unread in the checkout).
 mkdir -p "$bin_dir"
 for script in kapi-tel kapi-ctl kapi-up; do
     [ -f "$here/$script" ] || die "missing $here/$script"
-    install -m 0755 "$here/$script" "$bin_dir/$script"
-    echo "setup.sh: installed $bin_dir/$script"
+    rm -f "$bin_dir/$script"
+    ln -s "$here/$script" "$bin_dir/$script"
+    echo "setup.sh: linked $bin_dir/$script -> $here/$script"
 done
 
 # --- 2. Engine -----------------------------------------------------------------

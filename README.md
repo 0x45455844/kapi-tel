@@ -1,6 +1,6 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 107 / 5.3 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 111 / 5.5 KB → ok. Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
@@ -20,7 +20,9 @@ cd kapi-tel
 ./setup.sh
 ```
 
-`setup.sh` installs the scripts into `~/.local/bin`, then the engine
+`setup.sh` SYMLINKS the scripts into `~/.local/bin` (the splash-tel shape:
+the scripts resolve their own directory for `tune.local` and `models.list` —
+a copy orphans both), then the engine
 (brew tap), checks PATH, and prints the next step. Idempotent — re-run
 after a `git pull`. It does NOT download a model; the first `kapi-up` does.
 
@@ -28,7 +30,9 @@ after a `git pull`. It does NOT download a model; the first `kapi-up` does.
 
 ```sh
 kapi-up --model 35b        # engine up + verified; prints the endpoint lines
-kapi-up                    # --model from models.list's first entry, else 35b
+kapi-up                    # on a terminal: the menu from models.list
+                           # (choice, [1] default, or paste an id); no tty:
+                           # the first entry, else 35b. KAPI_MODEL overrides
 kapi-up --private          # 127.0.0.1 only (kapitsa's default binds 0.0.0.0)
 kapi-up --port 8100 --context 128k --slots 2
 KAPI_PORT=8300 kapi-up     # port from the environment (per-box default)

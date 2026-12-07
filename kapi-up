@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """kapi-up: start a Kapitsa server in the background, shaped after splash-up.
 
-  kapi-up                     start with --model from models.list's first
-                              entry (next to this script), else `35b`
-  kapi-up --model super-vl    start that catalog model
+  kapi-up                     on a terminal: the menu — pick from this box's
+                              models.list (next to this script, gitignored),
+                              [1] the default, or paste a catalog alias / HF
+                              repo id. No tty: the first menu entry, else `35b`
+  kapi-up --model super-vl    start that catalog model (wins over the menu)
+  KAPI_MODEL=super-vl kapi-up the same, from the environment
   kapi-up --port 8100 --context 128k --slots 2
   KAPI_CONTEXT=420k kapi-up   context from tune.local, else the environment
                               (same precedence as KAPI_PORT: CLI > file > env)
@@ -85,15 +88,50 @@ def live_instance() -> str | None:
     return None
 
 
-def default_model(repo: Path) -> str:
-    """models.list (gitignored, per box): `alias | label`, first entry wins."""
+def menu_entries(repo: Path) -> list[tuple[str, str]]:
+    """models.list (gitignored, per box): `alias | label` per line, blank lines
+    and # comments skipped. The menu is per-box — hardware differs — and the
+    FIRST entry is the box default for the non-interactive start."""
     menu = repo / "models.list"
-    if menu.exists():
-        for raw in menu.read_text().splitlines():
-            entry = raw.split("#", 1)[0].strip()
-            if entry:
-                return entry.split("|", 1)[0].strip()
-    return DEFAULT_MODEL
+    if not menu.exists():
+        return []
+    entries = []
+    for raw in menu.read_text().splitlines():
+        entry = raw.split("#", 1)[0].strip()
+        if not entry:
+            continue
+        alias, _, label = entry.partition("|")
+        entries.append((alias.strip(), label.strip()))
+    return entries
+
+
+def pick_model(entries: list[tuple[str, str]], box_default: str) -> str:
+    """splash-up's shape on an interactive tty: the numbered menu, [1] the
+    default, a pasted org/repo id passes through (kapitsa's --model takes a
+    catalog alias or an HF repo), anything else dies with the reason."""
+    print("kapi-up: which model?")
+    if entries:
+        for i, (alias, label) in enumerate(entries, 1):
+            print(f"  {i}) {alias:<16} {label}")
+    else:
+        print("  (no models.list yet — stock default.)")
+        print("   Add 'alias | label' lines there to build this box's menu.)")
+    try:
+        pick = input("kapi-up: choice [1], or paste a catalog alias / HF repo id: ").strip()
+    except EOFError:
+        pick = ""
+    if not pick:
+        return box_default
+    if pick.isdigit():
+        n = int(pick)
+        if 1 <= n <= len(entries):
+            return entries[n - 1][0]
+        raise SystemExit(f"kapi-up: no such choice: '{pick}' "
+                         f"(list has {len(entries)} entries; or paste a catalog alias / HF repo id)")
+    if "/" in pick:
+        return pick
+    raise SystemExit(f"kapi-up: no such choice: '{pick}' "
+                     "(a number, or a catalog alias / HF repo id)")
 
 
 def ensure_api_key(port: int) -> str:
@@ -119,7 +157,8 @@ def ensure_api_key(port: int) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start a Kapitsa server in the background.")
-    parser.add_argument("--model", default=None, help="catalog alias (default: models.list, else 35b)")
+    parser.add_argument("--model", default=None,
+                        help="catalog alias (unset: the models.list menu on a terminal, else its first entry, else 35b)")
     parser.add_argument("--port", type=int, default=None,
                         help="listen port (default: tune.local, else $KAPI_PORT, else 8000)")
     parser.add_argument("--context", default=None, help="e.g. 128k, 1m, max")
@@ -136,7 +175,15 @@ def main() -> int:
     tune = tune_values(repo)
     port = args.port or int(tune.get("KAPI_PORT") or os.environ.get("KAPI_PORT") or 8000)
     context = args.context or tune.get("KAPI_CONTEXT") or os.environ.get("KAPI_CONTEXT") or ""
-    model = args.model or default_model(repo)
+    # splash-up's shape: --model wins, then KAPI_MODEL, then — on a terminal —
+    # the menu from this box's models.list; no tty (a script, an agent, CI)
+    # takes the box default deterministically: the first menu entry, else the
+    # stock default. Never a silent surprise download of the stock model.
+    entries = menu_entries(repo)
+    box_default = entries[0][0] if entries else DEFAULT_MODEL
+    model = args.model or os.environ.get("KAPI_MODEL") or ""
+    if not model:
+        model = pick_model(entries, box_default) if sys.stdin.isatty() else box_default
     cmd = ["kapitsa", "serve", "--model", model, "--port", str(port)]
     if not args.no_key:
         cmd += ["--api-key", ensure_api_key(port)]

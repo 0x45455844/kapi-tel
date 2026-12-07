@@ -1,9 +1,11 @@
 #!/bin/sh
 # tests/kapi-up.sh — the argv kapi-up assembles: the context seam's precedence
-# (CLI > tune.local > environment > none), pinned through a fake kapitsa that
-# records argv and exits. The fake starts no engine and listens on no socket,
-# so kapi-up's ready-wait reports its exit ("kapitsa serve exited 0") and the
-# verb exits 1 — the assertion is the recorded argv, not the exit code.
+# (CLI > tune.local > environment > none) and the model menu (non-tty first
+# entry, KAPI_MODEL override, tty menu through a real pty), pinned through a
+# fake kapitsa that records argv and exits. The fake starts no engine and
+# listens on no socket, so kapi-up's ready-wait reports its exit ("kapitsa
+# serve exited 0") and the verb exits 1 — the assertion is the recorded argv,
+# not the exit code.
 
 set -u
 
@@ -90,6 +92,96 @@ if grep -q -- "--context" "$scratch/args" 2>/dev/null; then
 else
     echo "ok: a bare start leaves the context to the engine"
 fi
+
+# --- the model menu (splash-up's shape) ---------------------------------------
+# A box's menu beside the script: non-tty starts the FIRST entry (the box
+# default, deterministically), KAPI_MODEL overrides it, and on a real tty the
+# numbered menu answers a choice. The measured failure that motivated this:
+# a copied kapi-up read no menu at all and silently began pulling the stock 35b.
+printf 'alpha | the first\nbeta | the second\n' > "$scratch/bin/models.list"
+write_tune "__NONE__"
+run_kapiup
+grep -q -- "--model alpha" "$scratch/args" \
+    && echo "ok: non-tty starts the first menu entry" \
+    || { echo "FAIL: menu default: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+run_kapiup KAPI_MODEL=gamma
+grep -q -- "--model gamma" "$scratch/args" \
+    && echo "ok: KAPI_MODEL overrides the menu default" \
+    || { echo "FAIL: KAPI_MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+# The tty path needs a real tty: a pty driver allocates one, feeds the choice,
+# and lets the fake kapitsa record what kapi-up passes. kapi-up's output (menu
+# included) lands in $scratch/tty.out.
+run_tty() {  # run_tty <text-to-feed>
+    rm -f "$scratch/args" "$scratch/tty.out"
+    KAPI_TEST_SCRATCH="$scratch" python3 - "$1" <<'PY'
+import os, pty, select, subprocess, sys, time
+feed = sys.argv[1]
+scratch = os.environ["KAPI_TEST_SCRATCH"]
+env = dict(os.environ,
+           HOME=scratch, KAPITSA_HOME=scratch + "/kapitsa",
+           PATH=scratch + "/bin:" + os.environ["PATH"],
+           KAPI_ARGS=scratch + "/args")
+master, slave = pty.openpty()
+p = subprocess.Popen([scratch + "/bin/kapi-up"], stdin=slave, stdout=slave,
+                     stderr=slave, env=env, cwd=scratch + "/bin")
+# The driver keeps the slave side open until AFTER the drain: closing it lets
+# the pty tear down when the child exits, and macOS discards the buffered
+# output with it — a SystemExit reason written a millisecond before exit would
+# be lost to the assertion (measured: the message never reached tty.out).
+def read_until_quiet(timeout_per_read=0.5, overall=10.0):
+    """Read what the pty carries; quiet for timeout_per_read means done. select
+    guards every read: with the driver holding the slave open, an empty master
+    BLOCKS instead of erroring, so a bare os.read would hang the suite."""
+    chunks = b""
+    deadline = time.time() + overall
+    while time.time() < deadline:
+        ready, _, _ = select.select([master], [], [], timeout_per_read)
+        if not ready:
+            break
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        chunks += chunk
+    return chunks
+
+buf = read_until_quiet(0.5, 10.0)
+while b"choice" not in buf:
+    more = read_until_quiet(0.5, 1.0)
+    if not more:
+        break
+    buf += more
+os.write(master, feed.encode())
+try:
+    p.wait(timeout=10)
+except subprocess.TimeoutExpired:
+    p.kill()
+    p.wait()
+buf += read_until_quiet(0.5, 2.0)
+os.close(slave)
+os.close(master)
+with open(scratch + "/tty.out", "wb") as f:
+    f.write(buf)
+PY
+}
+
+run_tty "2
+"
+grep -q -- "--model beta" "$scratch/args" \
+    && echo "ok: the tty menu's choice 2 starts the second entry" \
+    || { echo "FAIL: tty menu: $(cat "$scratch/args" 2>/dev/null) | $(cat "$scratch/tty.out" 2>/dev/null | tr -d '\r')" >&2; fail=1; }
+
+run_tty "9
+"
+grep -q "no such choice" "$scratch/tty.out" 2>/dev/null \
+    && [ ! -f "$scratch/args" ] \
+    && echo "ok: an out-of-range choice dies with the reason, starts nothing" \
+    || { echo "FAIL: bad choice: $(cat "$scratch/tty.out" 2>/dev/null | tr -d '\r')" >&2; fail=1; }
+rm -f "$scratch/bin/models.list"
 
 # R1-F1's pin: an exported KAPI_CONTEXT must not leak into ANY case — the suite
 # passes with the variable exported in the outer shell (the reviewer demonstrated
