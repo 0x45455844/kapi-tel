@@ -37,10 +37,13 @@ write_tune() {
 }
 
 # run_kapiup [extra env assignments...] — the recorded argv lands in $scratch/args.
+# env -u KAPI_CONTEXT first: the suite is hermetic whatever the outer shell exports
+# (R1-F1 — an exported KAPI_CONTEXT made the bare-start case fail spuriously);
+# a later NAME=value assignment in the same env call still wins over the -u.
 run_kapiup() {
     rm -f "$scratch/args"
     (cd "$scratch/bin" \
-        && env HOME="$scratch" KAPITSA_HOME="$scratch/kapitsa" \
+        && env -u KAPI_CONTEXT HOME="$scratch" KAPITSA_HOME="$scratch/kapitsa" \
                PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" "$@" \
                python3 kapi-up) >"$scratch/out" 2>&1
 }
@@ -69,8 +72,9 @@ grep -q -- "--context 420k" "$scratch/args" \
 
 # The command line wins over both — and exactly once (no duplicated flag).
 write_tune "KAPI_CONTEXT=420k"
+# (the CLI case needs the flag on kapi-up itself, not on env)
 (cd "$scratch/bin" \
-    && env HOME="$scratch" KAPITSA_HOME="$scratch/kapitsa" \
+    && env -u KAPI_CONTEXT HOME="$scratch" KAPITSA_HOME="$scratch/kapitsa" \
            PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" \
            python3 kapi-up --context 128k) >"$scratch/out" 2>&1
 grep -q -- "--context 128k" "$scratch/args" && ! grep -q -- "420k" "$scratch/args" \
@@ -85,6 +89,18 @@ if grep -q -- "--context" "$scratch/args" 2>/dev/null; then
     echo "FAIL: bare start invented a --context: $(cat "$scratch/args")" >&2; fail=1
 else
     echo "ok: a bare start leaves the context to the engine"
+fi
+
+# R1-F1's pin: an exported KAPI_CONTEXT must not leak into ANY case — the suite
+# passes with the variable exported in the outer shell (the reviewer demonstrated
+# the old test failing spuriously this way). KAPI_SUITE_PINNED terminates the
+# re-entry: the inner run skips the pin, so the recursion is one level deep.
+if [ -z "${KAPI_SUITE_PINNED:-}" ]; then
+    if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k sh "$0" >/dev/null 2>&1; then
+        echo "ok: the suite is hermetic against an exported KAPI_CONTEXT"
+    else
+        echo "FAIL: an exported KAPI_CONTEXT broke the suite" >&2; fail=1
+    fi
 fi
 
 [ "$fail" = 0 ] && echo "PASS: kapi-up" || exit 1
