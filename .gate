@@ -1,0 +1,3 @@
+# kapi-tel's gate: the three suites. A fake Kapitsa on a real Unix socket stands
+# in for the engine — none of them starts, stops, or touches a resident one.
+sh tests/kapi-ctl.sh && sh tests/kapi-tel-once.sh && sh tests/kapi-up.sh
