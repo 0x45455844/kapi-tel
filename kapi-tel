@@ -9,6 +9,8 @@ protocol 1: GET /status) and renders a compact dashboard:
   - conversation caches: ram and ssd prefix cache, hits
   - draft decoding: tokens per cycle and the drafted share (per-window delta)
   - active requests: phase, prompt/completion tokens, tok/s
+  - recent finished requests: tokens and average tok/s, kept on screen while
+    idle so the last request's numbers don't vanish when it leaves /status
 
 Usage:
   kapi-tel                 live dashboard, refresh every 1.0s (Ctrl+C quits)
@@ -164,8 +166,9 @@ def drafts_line(engine: dict, prev: dict) -> str:
         window = "since load"
     else:
         window = f"+{d_tokens} tok this window"
+    rate = d_tokens / d_cycles if d_cycles else 0.0
     share = (d_tokens - d_cycles) / d_tokens if d_tokens else 0
-    return f"{d_tokens / d_cycles:.2f} tok/cycle · {share:.0%} from drafts ({window})"
+    return f"{rate:.2f} tok/cycle · {share:.0%} from drafts ({window})"
 
 
 def requests_lines(status: dict) -> list[str]:
@@ -180,7 +183,24 @@ def requests_lines(status: dict) -> list[str]:
     return lines_out
 
 
-def render(status: dict, prev_drafts: dict) -> str:
+def completed_lines(completed: dict, order: list[str]) -> list[str]:
+    """The most recently finished requests, with their average tok/s —
+    shown while the engine is idle so the last request's numbers don't
+    vanish when it leaves /status."""
+    lines_out = []
+    for rid in order[-3:]:
+        c = completed.get(rid, {})
+        ct = c.get("completion_tokens", 0) or 0
+        pt = c.get("prompt_tokens", 0) or 0
+        avg = c.get("avg_tok_s", 0) or 0
+        lines_out.append(line(
+            "recent",
+            f"{rid} {pt}→{ct} tok  {avg:.1f} tok/s avg",
+        ))
+    return lines_out
+
+
+def render(status: dict, prev_drafts: dict, completed: dict, order: list[str]) -> str:
     model = status.get("model") or {}
     model_name = model.get("id") if isinstance(model, dict) else status.get("model")
     engine = status.get("engine") or {}
@@ -207,6 +227,7 @@ def render(status: dict, prev_drafts: dict) -> str:
     out += requests_lines(status)
     if not status.get("requests"):
         out.append(line("requests", "idle"))
+        out += completed_lines(completed, order)
     out.append(line("config", f"model {config.get('model', '?')}"
                   f" · context {config.get('context', 'default')}"
                   f" · slots {num(config.get('slots'), '{}') or 'auto'}"))
@@ -232,11 +253,46 @@ def main() -> int:
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
     prev_drafts: dict = {}
+    # Requests that have left /status — kept so their averages survive idle.
+    prev_requests: dict = {}      # request_id -> last seen request snapshot
+    prev_ids: set = set()
+    started: dict = {}            # request_id -> monotonic time first seen
+    completed: dict = {}          # request_id -> {completion_tokens, prompt_tokens, avg_tok_s}
+    order: list[str] = []         # completion order, newest last (bounded)
     while True:
         try:
             status = get_status(sock_path)
+            now = time.monotonic()
+            current = status.get("requests") or []
+            current_ids = set()
+            for request in current:
+                rid = request.get("request_id", "?")
+                current_ids.add(rid)
+                if rid not in started:
+                    started[rid] = now
+                prev_requests[rid] = request
+            # Anything present last tick but gone now finished — record its
+            # final numbers before it disappears from /status.
+            for rid in prev_ids - current_ids:
+                last = prev_requests.pop(rid, {})
+                started_at = started.pop(rid, now)
+                ct = last.get("completion_tokens") or 0
+                elapsed = now - started_at
+                avg = ct / elapsed if elapsed > 0 else (last.get("tokens_per_second") or 0)
+                completed[rid] = {
+                    "completion_tokens": ct,
+                    "prompt_tokens": last.get("prompt_tokens") or 0,
+                    "avg_tok_s": avg,
+                }
+                order.append(rid)
+                if len(order) > 5:
+                    # Prune WITH the order cap, or `completed` grows for the
+                    # life of the dashboard — one small dict per finished
+                    # request, forever, on a box that reviews all day.
+                    completed.pop(order.pop(0), None)
+            prev_ids = current_ids
             frame = time.strftime("%H:%M:%S")
-            body = render(status, prev_drafts)
+            body = render(status, prev_drafts, completed, order)
             if args.once:
                 print(body)
                 return 0

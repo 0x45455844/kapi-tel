@@ -53,6 +53,21 @@ check "req-1 openai writing"        "requests: active request"
 check "42.0 tok/s"                  "requests: tok/s"
 check "model 35b"                   "config line"
 
+# The first-tick crash guard, pinned at the function: a freshly loaded model
+# reports drafts with ZERO counters, and the first frame divided by zero —
+# kapi-tel crashed before drawing anything (ZeroDivisionError, reproduced on
+# the pre-fix tree; the guard answers 0.00).
+python3 - "$repo/kapi-tel" <<'PY' || fail=1
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("kapi_tel", sys.argv[1])
+spec = importlib.util.spec_from_loader("kapi_tel", loader)
+m = importlib.util.module_from_spec(spec)
+loader.exec_module(m)
+out = m.drafts_line({"drafts": {"cycles": 0, "tokens": 0}}, {})
+assert out.startswith("0.00 tok/cycle"), out
+print("ok: drafts_line answers 0.00 on zero counters, no crash")
+PY
+
 # --json prints the raw status, verbatim.
 json=$(KAPI_SOCKET="$sock" python3 "$repo/kapi-tel" --json)
 printf '%s' "$json" | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get('protocol')==1 else 1)" \
