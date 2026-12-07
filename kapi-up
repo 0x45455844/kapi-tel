@@ -5,6 +5,8 @@
                               entry (next to this script), else `35b`
   kapi-up --model super-vl    start that catalog model
   kapi-up --port 8100 --context 128k --slots 2
+  KAPI_CONTEXT=420k kapi-up   context from tune.local, else the environment
+                              (same precedence as KAPI_PORT: CLI > file > env)
   kapi-up --private           127.0.0.1 only (kapitsa's default binds 0.0.0.0)
   kapi-up --wait 900          first start downloads gigabytes; wait longer
 
@@ -133,12 +135,13 @@ def main() -> int:
     repo = Path(__file__).resolve().parent
     tune = tune_values(repo)
     port = args.port or int(tune.get("KAPI_PORT") or os.environ.get("KAPI_PORT") or 8000)
+    context = args.context or tune.get("KAPI_CONTEXT") or os.environ.get("KAPI_CONTEXT") or ""
     model = args.model or default_model(repo)
     cmd = ["kapitsa", "serve", "--model", model, "--port", str(port)]
     if not args.no_key:
         cmd += ["--api-key", ensure_api_key(port)]
-    if args.context:
-        cmd += ["--context", args.context]
+    if context:
+        cmd += ["--context", context]
     if args.slots:
         cmd += ["--slots", str(args.slots)]
     if args.mem_budget:

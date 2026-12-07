@@ -1,6 +1,6 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 107 / 5.2 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 107 / 5.3 KB → ok. Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
@@ -83,7 +83,7 @@ Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
 | `~/Library/Logs/kapi-tel/serve-<port>.log` | server output (kapi-up starts) |
 | `~/Library/Logs/kapi-tel/serve-<port>.pid` | pid, written by `kapi-up` |
 | `~/Library/Application Support/kapi-tel/api-keys/<port>` | per-port API key (generated once by `kapi-up`, `0600`; `kapi-ctl key` reads it) |
-| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port. The file wins over an export, `--port` wins over the file, `mv tune.local tune.local.off` starts without it once (the splash-tel convention) |
+| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the default context. The file wins over an export, `--port`/`--context` win over the file, `mv tune.local tune.local.off` starts without it once (the splash-tel convention) |
 | `~/.cache/kapitsa/run/*.sock` | instance control sockets (Kapitsa's own) |
 | `models.list` | per-box menu (gitignored; format above) |
 
@@ -96,7 +96,7 @@ Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
 - `kapi-up` — the everyday launcher: background serve + ready-wait + endpoint lines
 - `kapi-tel` — live /status dashboard (control socket, protocol 1)
 - `tests/` — a fake Kapitsa on a real Unix socket, a rigged one that dies
-  mid-response (the stop-wait loop's flake, pinned), + the two test scripts
+  mid-response (the stop-wait loop's flake, pinned), + the three test scripts
 
 ## Not yet (the M5 box picks these up)
 
