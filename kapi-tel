@@ -12,6 +12,14 @@ protocol 1: GET /status) and renders a compact dashboard:
   - recent finished requests: tokens and average tok/s, kept on screen while
     idle so the last request's numbers don't vanish when it leaves /status
 
+The render path carries BOTH views (TN4): the native dashboard above, then the
+columnar block of the common telemetry schema (tel_schema.py's spine) — the
+adapter is tel_schema.to_common, the same map the validator pins, so the two
+cannot drift (roadmap R11: this repo carries its own copy of the schema).
+Kapitsa's seven ABSENTs (TTFT, prefill rate, queue depth, four lifetime
+counters) render as ? — the mapping says what is not there, and the fixture
+pins the absence.
+
 Usage:
   kapi-tel                 live dashboard, refresh every 1.0s (Ctrl+C quits)
   kapi-tel --once          single snapshot, then exit
@@ -32,6 +40,11 @@ import socket
 import sys
 import time
 from pathlib import Path
+
+# tel_schema.py ships beside this script in the repo; the symlink in
+# ~/.local/bin resolves back to it.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tel_schema
 
 STOP = {"stop": False}
 
@@ -200,6 +213,36 @@ def completed_lines(completed: dict, order: list[str]) -> list[str]:
     return lines_out
 
 
+def common_block(common: dict) -> str:
+    """The common view: the schema's field names over the adapter's values, in
+    native units. A field with no value now reads ? — for kapitsa most fields
+    are the map's ABSENTs, and ? is how the block says what the mapping
+    already says."""
+    def val(name: str) -> str:
+        value = common.get(name)
+        if value is None or not isinstance(value, (int, float)) or isinstance(value, bool):
+            return "?"
+        if name.endswith("_bytes"):
+            return gb(value).strip()
+        if name.endswith("_tok_s"):
+            return f"{value:.2f} tok/s"
+        if name.endswith("_ms"):
+            return f"{value:.2f} ms"
+        return str(value)
+
+    v = {name: val(name) for name in tel_schema.FIELD_NAMES}
+    return "\n".join([
+        f"decode_tok_s {v['decode_tok_s']}  prefill_tok_s {v['prefill_tok_s']}  ttft_ms {v['ttft_ms']}",
+        f"cache_hits {v['cache_hits']}  cache_reused_tokens {v['cache_reused_tokens']} tok",
+        f"memory_current_bytes {v['memory_current_bytes']}  memory_limit_bytes {v['memory_limit_bytes']}",
+        f"queue_waiting {v['queue_waiting']}",
+        f"requests_submitted {v['requests_submitted']}  requests_completed {v['requests_completed']}"
+        f"  requests_failed {v['requests_failed']}",
+        f"decode_tokens_total {v['decode_tokens_total']} tok  drafted_tokens {v['drafted_tokens']}"
+        f"  accepted_draft_tokens {v['accepted_draft_tokens']}",
+    ])
+
+
 def render(status: dict, prev_drafts: dict, completed: dict, order: list[str]) -> str:
     model = status.get("model") or {}
     model_name = model.get("id") if isinstance(model, dict) else status.get("model")
@@ -231,6 +274,11 @@ def render(status: dict, prev_drafts: dict, completed: dict, order: list[str]) -
     out.append(line("config", f"model {config.get('model', '?')}"
                   f" · context {config.get('context', 'default')}"
                   f" · slots {num(config.get('slots'), '{}') or 'auto'}"))
+    out += [
+        "",
+        "== common schema",
+        *common_block(tel_schema.to_common(status, engine="kapitsa")).splitlines(),
+    ]
     return "\n".join(out)
 
 
