@@ -101,8 +101,13 @@ kill -KILL "$(cat "$scratch/pid2")" 2>/dev/null
 rm -f "$scratch/pid2"
 
 # restart with NO live instance: it starts rather than refusing.
+# KAPITSA_HOME is scoped to scratch on purpose (review R1-F1): find_socket()
+# also globs the run dir, so a live socket in the box's real ~/.cache/kapitsa
+# answers and restart resumes it instead of reporting "no live instance" —
+# the check flaked 1/9 with Kapitsa resident.
 rm -f "$scratch/up.args"
-KAPI_SOCKET="$scratch/never.sock" python3 "$scratch/bin/kapi-ctl" restart 2>"$scratch/restart.err" || fail=1
+KAPI_SOCKET="$scratch/never.sock" KAPITSA_HOME="$scratch/kapitsa-home" \
+    python3 "$scratch/bin/kapi-ctl" restart 2>"$scratch/restart.err" || fail=1
 grep -q "no live instance" "$scratch/restart.err" \
     && echo "ok: restart with nothing live just starts" \
     || { echo "FAIL: restart cold: $(cat "$scratch/restart.err")" >&2; fail=1; }
