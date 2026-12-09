@@ -1,6 +1,6 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 111 / 5.6 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 117 / 6.0 KB → ok. Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
@@ -32,7 +32,8 @@ after a `git pull`. It does NOT download a model; the first `kapi-up` does.
 kapi-up --model 35b        # engine up + verified; prints the endpoint lines
 kapi-up                    # on a terminal: the menu from models.list
                            # (choice, [1] default, or paste an id); no tty:
-                           # the first entry, else 35b. KAPI_MODEL overrides
+                           # the first entry, else 35b. MODEL= overrides (the
+                           # contract's env, pibar's R9 shape), then KAPI_MODEL
 kapi-up --private          # 127.0.0.1 only (kapitsa's default binds 0.0.0.0)
 kapi-up --port 8100 --context 128k --slots 2
 KAPI_PORT=8300 kapi-up     # port from the environment (per-box default)

@@ -156,6 +156,10 @@ def restart(args) -> int:
     sock = find_socket(args.socket)
     if sock is None:
         print("kapi-ctl: no live instance — starting", file=sys.stderr)
+        # R1-F6: the cold path carries the declared port too — same argv the
+        # warm path builds, so the door's equality is not load-bearing for it.
+        if args.given_port is not None:
+            cmd += ["--port", args.given_port]
     else:
         try:
             config = {}
@@ -238,7 +242,6 @@ def main() -> int:
         given_port = args.args[0] if args.args and args.args[0].isdigit() else None
         if given_port is not None:
             args.args = args.args[1:]
-        args.port = given_port or tune_port()
     else:
         given_port = getattr(args, "port", None)
         if given_port is None:
@@ -273,9 +276,14 @@ def main() -> int:
         os.execvp("tail", ["tail", "-n", "50", "-f", str(log)])
 
     if args.command == "up":
-        fwd = list(args.args)
+        # R1-F1: the declared port goes FIRST, the forwarded tail after —
+        # kapi-up's later-occurrence rule then makes an explicit --port in the
+        # tail win in BOTH verbs (restart already ordered it so); the verbs no
+        # longer disagree about who outranks whom.
+        fwd = []
         if args.given_port is not None:
             fwd += ["--port", args.given_port]
+        fwd += list(args.args)
         return os.execvp(launcher(), ["kapi-up", *fwd])
     if args.command == "restart":
         return restart(args)

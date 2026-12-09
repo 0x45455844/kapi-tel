@@ -80,7 +80,7 @@ grep -q -- "--context 420k" "$scratch/args" \
 write_tune "KAPI_CONTEXT=420k"
 # (the CLI case needs the flag on kapi-up itself, not on env)
 (cd "$scratch/bin" \
-    && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$scratch" \
+    && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL HOME="$scratch" \
            KAPITSA_HOME="$scratch/kapitsa" \
            PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" \
            python3 kapi-up --context 128k) >"$scratch/out" 2>&1
@@ -240,7 +240,7 @@ for _ in $(seq 1 50); do
     [ -S "$runA/kapitsa/run/default.sock" ] && break
     sleep 0.1
 done
-(cd "$runA/bin" && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$runA" \
+(cd "$runA/bin" && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL HOME="$runA" \
     KAPITSA_HOME="$runA/kapitsa" PATH="$runA/bin:$PATH" \
     KAPI_ARGS="$runA/args" python3 kapi-up) >"$runA/out" 2>&1
 kill $mb_a 2>/dev/null
@@ -266,7 +266,7 @@ for _ in $(seq 1 50); do
     [ -S "$runB/kapitsa/run/default.sock" ] && break
     sleep 0.1
 done
-(cd "$runB/bin" && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$runB" \
+(cd "$runB/bin" && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL HOME="$runB" \
     KAPITSA_HOME="$runB/kapitsa" PATH="$runB/bin:$PATH" \
     KAPI_ARGS="$runB/args" python3 kapi-up) >"$runB/out" 2>&1
 kill $mb_b 2>/dev/null

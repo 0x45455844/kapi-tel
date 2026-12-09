@@ -219,6 +219,15 @@ grep -q -- "--port 8013" "$scratch/up.args" \
     && echo "ok: up forwards the declared port and rides MODEL (pibar's call)" \
     || { echo "FAIL: up contract: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
 
+# R1-F1's ordering pin: the declared port rides BEFORE the forwarded tail, so
+# an explicit --port in the tail wins by kapi-up's later-occurrence rule — the
+# same order restart builds, in both verbs.
+rm -f "$scratch/up.args"
+python3 "$scratch/bin/kapi-ctl" up 8013 --port 9999 || fail=1
+grep -q -- "--port 8013 --port 9999" "$scratch/up.args" \
+    && echo "ok: up orders the declared port before the tail (the flag wins)" \
+    || { echo "FAIL: up ordering: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
+
 rm -f "$scratch/up.args"
 err=$(MODEL=super-vl python3 "$scratch/bin/kapi-ctl" up 8014 2>&1) && fail=1
 printf '%s' "$err" | grep -q ":8013" \
@@ -246,8 +255,19 @@ grep -q -- "--port 8013" "$scratch/up.args" \
     && ! grep -q -- "--model" "$scratch/up.args" \
     && ! grep -q -- "--port 8000" "$scratch/up.args" \
     && grep -q -- "--context 256k --slots 2" "$scratch/up.args" \
+    && grep -q "^MODEL=super-vl" "$scratch/up.args" \
     && echo "ok: restart honors the declared port and model over the resumed shape" \
     || { echo "FAIL: restart contract: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
+
+# R1-F6's pin: the cold path carries the declared port too — the same argv the
+# warm path builds, so the door's equality is not load-bearing for a cold start.
+rm -f "$scratch/up.args"
+KAPI_SOCKET="$scratch/never.sock" KAPITSA_HOME="$scratch/kapitsa-home" \
+    python3 "$scratch/bin/kapi-ctl" restart 8013 2>"$scratch/cold.err" || fail=1
+grep -q "no live instance" "$scratch/cold.err" \
+    && grep -q -- "--port 8013" "$scratch/up.args" \
+    && echo "ok: a cold restart carries the declared port" \
+    || { echo "FAIL: cold restart: $(cat "$scratch/cold.err") | $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
 [ -S "$sock4" ] && { echo "FAIL: socket survived restart" >&2; fail=1; } \
     || echo "ok: the declared-port restart stopped the live instance"
 kill -KILL "$(cat "$scratch/pid4")" 2>/dev/null
