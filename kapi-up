@@ -7,6 +7,9 @@
                               (org/repo). No tty: the first menu entry, else `35b`
   kapi-up --model super-vl    start that catalog model (wins over the menu)
   KAPI_MODEL=super-vl kapi-up the same, from the environment
+  MODEL=super-vl kapi-up      the same from the contract's env — pibar's R9
+                              shape (`kapi-ctl up <port>` with MODEL= set):
+                              the declaration answers over KAPI_MODEL
   kapi-up --port 8100 --context 128k --slots 2
   KAPI_CONTEXT=420k kapi-up   context from tune.local, else the environment
                               (same precedence as KAPI_PORT: CLI > file > env)
@@ -177,13 +180,15 @@ def main() -> int:
     tune = tune_values(repo)
     port = args.port or int(tune.get("KAPI_PORT") or os.environ.get("KAPI_PORT") or 8000)
     context = args.context or tune.get("KAPI_CONTEXT") or os.environ.get("KAPI_CONTEXT") or ""
-    # splash-up's shape: --model wins, then KAPI_MODEL, then — on a terminal —
-    # the menu from this box's models.list; no tty (a script, an agent, CI)
-    # takes the box default deterministically: the first menu entry, else the
-    # stock default. Never a silent surprise download of the stock model.
+    # splash-up's shape: --model wins, then MODEL (the contract's declaration —
+    # pibar's R9 env, SU19), then KAPI_MODEL, then — on a terminal — the menu
+    # from this box's models.list; no tty (a script, an agent, CI) takes the box
+    # default deterministically: the first menu entry, else the stock default.
+    # Never a silent surprise download of the stock model.
     entries = menu_entries(repo)
     box_default = entries[0][0] if entries else DEFAULT_MODEL
-    model = args.model or os.environ.get("KAPI_MODEL") or ""
+    model = (args.model or os.environ.get("MODEL")
+             or os.environ.get("KAPI_MODEL") or "")
     if not model:
         model = pick_model(entries, box_default) if sys.stdin.isatty() else box_default
     cmd = ["kapitsa", "serve", "--model", model, "--port", str(port)]

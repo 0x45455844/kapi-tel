@@ -71,6 +71,9 @@ cp "$repo/kapi-ctl" "$scratch/bin/kapi-ctl"
 cat > "$scratch/bin/kapi-up" <<'FAKE'
 #!/bin/sh
 echo "$@" > "$KAPI_UP_ARGS"
+# SU19: the contract's MODEL rides the env to the started instance — record it
+# on a second line so the pins can tell the declaration from the argv.
+printf 'MODEL=%s\n' "${MODEL:-}" >> "$KAPI_UP_ARGS"
 FAKE
 chmod +x "$scratch/bin/kapi-up"
 
@@ -197,5 +200,76 @@ out=$(KAPI_SOCKET="$sock" python3 "$repo/kapi-ctl" stop "$tuned") || {
 printf '%s' "$out" | grep -q "nothing to stop" \
     && echo "ok: stop on a free port is a no-op (the exit rule's second stop)" \
     || { echo "FAIL: free-port stop: $out" >&2; fail=1; }
+
+# --- SU19: up/restart answer the cold-start contract's own shape -------------
+# `env MODEL='<model>' kapi-ctl up <port>`: the declared port used to fall into
+# the forwarded tail and be dropped by kapi-up's parse_known_args (SU12's
+# residual — a misconfigured box started the tuned port under the declaration's
+# name and failed at the READY wait). Pinned both doors: the declared port
+# rides as --port with MODEL riding the env, and a foreign port is refused
+# naming both — the stop door's semantics — starting nothing. The scratch
+# copy's tune.local is THIS section's fixture: the tuned port is 8013 by the
+# test's own writing, so no second rule about the box's tune file lives here.
+printf 'KAPI_PORT=8013\n' > "$scratch/bin/tune.local"
+
+rm -f "$scratch/up.args"
+MODEL=super-vl python3 "$scratch/bin/kapi-ctl" up 8013 || fail=1
+grep -q -- "--port 8013" "$scratch/up.args" \
+    && grep -q "^MODEL=super-vl" "$scratch/up.args" \
+    && echo "ok: up forwards the declared port and rides MODEL (pibar's call)" \
+    || { echo "FAIL: up contract: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
+
+rm -f "$scratch/up.args"
+err=$(MODEL=super-vl python3 "$scratch/bin/kapi-ctl" up 8014 2>&1) && fail=1
+printf '%s' "$err" | grep -q ":8013" \
+    && printf '%s' "$err" | grep -q ":8014" \
+    && [ ! -f "$scratch/up.args" ] \
+    && echo "ok: up refuses a foreign port, naming both, starting nothing" \
+    || { echo "FAIL: up foreign: $err" >&2; fail=1; }
+
+# restart honors the declaration over the resumed shape: the fake's live config
+# is 35b on :8000 with context 256k and 2 slots; the contract declares super-vl
+# on :8013 — the started shape carries neither the resumed model nor the resumed
+# port, and the resumed config still fills context and slots.
+sock4="$scratch/su19.sock"
+python3 "$here/fake_kapitsa.py" --socket "$sock4" &
+echo $! > "$scratch/pid4"
+for _ in $(seq 1 50); do
+    [ -S "$sock4" ] && break
+    sleep 0.1
+done
+[ -S "$sock4" ] || { echo "FAIL: fake never listened (SU19 restart)" >&2; exit 1; }
+
+rm -f "$scratch/up.args"
+KAPI_SOCKET="$sock4" MODEL=super-vl python3 "$scratch/bin/kapi-ctl" restart 8013 || fail=1
+grep -q -- "--port 8013" "$scratch/up.args" \
+    && ! grep -q -- "--model" "$scratch/up.args" \
+    && ! grep -q -- "--port 8000" "$scratch/up.args" \
+    && grep -q -- "--context 256k --slots 2" "$scratch/up.args" \
+    && echo "ok: restart honors the declared port and model over the resumed shape" \
+    || { echo "FAIL: restart contract: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
+[ -S "$sock4" ] && { echo "FAIL: socket survived restart" >&2; fail=1; } \
+    || echo "ok: the declared-port restart stopped the live instance"
+kill -KILL "$(cat "$scratch/pid4")" 2>/dev/null
+rm -f "$scratch/pid4"
+
+# The same door on restart: a foreign port is refused naming both, and the live
+# instance is NOT stopped under a foreign port's name.
+python3 "$here/fake_kapitsa.py" --socket "$sock4" &
+echo $! > "$scratch/pid4"
+for _ in $(seq 1 50); do
+    [ -S "$sock4" ] && break
+    sleep 0.1
+done
+[ -S "$sock4" ] || { echo "FAIL: fake never listened (SU19 restart door)" >&2; exit 1; }
+
+err=$(KAPI_SOCKET="$sock4" python3 "$scratch/bin/kapi-ctl" restart 8014 2>&1) && fail=1
+printf '%s' "$err" | grep -q ":8013" \
+    && printf '%s' "$err" | grep -q ":8014" \
+    && [ -S "$sock4" ] \
+    && echo "ok: restart refuses a foreign port, naming both, leaving the live one" \
+    || { echo "FAIL: restart foreign: $err" >&2; fail=1; }
+kill -KILL "$(cat "$scratch/pid4")" 2>/dev/null
+rm -f "$scratch/pid4"
 
 [ "$fail" = 0 ] && echo "PASS: kapi-ctl" || exit 1

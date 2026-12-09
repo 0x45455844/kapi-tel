@@ -41,10 +41,15 @@ kapi-up --foreground       # exec kapitsa serve in this terminal instead
 kapi-ctl status            # the instance's /status (control socket)
 kapi-ctl models            # downloaded models, fit plans, stale flags
 kapi-ctl stop              # graceful: 202, exit 0, socket removed
-kapi-ctl up [args…]        # start via kapi-up — every argument forwarded
-kapi-ctl restart [args…]   # stop, wait the socket out, kapi-up the SAME
+kapi-ctl up [PORT] [args…]  # start via kapi-up — every argument forwarded.
+                           # PORT is pibar's cold-start declaration: a foreign
+                           # port is refused naming both; the declared port
+                           # rides as --port. MODEL= in the env rides to the
+                           # started instance (--model > MODEL > KAPI_MODEL)
+kapi-ctl restart [PORT] [args…]  # stop, wait the socket out, kapi-up the SAME
                            # model/port/context/slots the running /status
-                           # reported; nothing live → just starts
+                           # reported; nothing live → just starts. A declared
+                           # PORT/MODEL answers over the resumed shape
 kapi-ctl logs [PORT]       # tail the serve log of a kapi-up start
 kapi-ctl key [PORT]        # the per-port API key (read-only; kapi-up generates)
 kapi-tel                   # live dashboard: memory, slots, caches, drafts

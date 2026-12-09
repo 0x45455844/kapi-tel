@@ -39,15 +39,16 @@ write_tune() {
 }
 
 # run_kapiup [extra env assignments...] — the recorded argv lands in $scratch/args.
-# env -u first: the suite is hermetic whatever the outer shell exports — both
+# env -u first: the suite is hermetic whatever the outer shell exports — the
 # standing seams (R1-F1 of the context round: an exported KAPI_CONTEXT made the
 # bare-start case fail spuriously; R1-F1 of the menu round: an exported
-# KAPI_MODEL made three menu cases fail). A later NAME=value assignment in the
-# same env call still wins over the -u.
+# KAPI_MODEL made three menu cases fail; SU19 adds the contract's MODEL, which
+# would answer over the box default in every bare case). A later NAME=value
+# assignment in the same env call still wins over the -u.
 run_kapiup() {
     rm -f "$scratch/args"
     (cd "$scratch/bin" \
-        && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$scratch" \
+        && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL HOME="$scratch" \
                KAPITSA_HOME="$scratch/kapitsa" \
                PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" "$@" \
                python3 kapi-up) >"$scratch/out" 2>&1
@@ -114,6 +115,35 @@ grep -q -- "--model gamma" "$scratch/args" \
     && echo "ok: KAPI_MODEL overrides the menu default" \
     || { echo "FAIL: KAPI_MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
+# SU19: the contract's MODEL answers over the box default — the declaration is
+# not the menu's first entry, so the pin discriminates (the bare case above
+# starts `alpha`; a dropped MODEL would record alpha, not super-vl).
+run_kapiup MODEL=super-vl
+grep -q -- "--model super-vl" "$scratch/args" \
+    && ! grep -q -- "--model alpha" "$scratch/args" \
+    && echo "ok: MODEL (the contract's env) answers over the box default" \
+    || { echo "FAIL: MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+# Both env names set: the contract's declaration wins over kapi-up's own.
+run_kapiup MODEL=super-vl KAPI_MODEL=gamma
+grep -q -- "--model super-vl" "$scratch/args" \
+    && ! grep -q -- "gamma" "$scratch/args" \
+    && echo "ok: MODEL answers over KAPI_MODEL when both are set" \
+    || { echo "FAIL: MODEL vs KAPI_MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+# The command line still wins over the declaration — the flag is a hand on the
+# wheel the contract does not have.
+rm -f "$scratch/args"
+(cd "$scratch/bin" \
+    && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$scratch" \
+           KAPITSA_HOME="$scratch/kapitsa" \
+           PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" MODEL=super-vl \
+           python3 kapi-up --model cli-wins) >"$scratch/out" 2>&1
+grep -q -- "--model cli-wins" "$scratch/args" \
+    && ! grep -q -- "super-vl" "$scratch/args" \
+    && echo "ok: --model on the command line wins over MODEL" \
+    || { echo "FAIL: cli vs MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
 # The tty path needs a real tty: a pty driver allocates one, feeds the choice,
 # and lets the fake kapitsa record what kapi-up passes. kapi-up's output (menu
 # included) lands in $scratch/tty.out.
@@ -128,6 +158,7 @@ base = dict(os.environ)
 # environment (menu round R1-F1 — an exported KAPI_MODEL made three cases fail).
 base.pop("KAPI_CONTEXT", None)
 base.pop("KAPI_MODEL", None)
+base.pop("MODEL", None)
 env = dict(base,
            HOME=scratch, KAPITSA_HOME=scratch + "/kapitsa",
            PATH=scratch + "/bin:" + base["PATH"],
@@ -249,13 +280,14 @@ fi
 
 # R1-F1's pin: an exported KAPI_CONTEXT must not leak into ANY case — the suite
 # passes with the variable exported in the outer shell (the reviewer demonstrated
-# the old test failing spuriously this way). KAPI_SUITE_PINNED terminates the
-# re-entry: the inner run skips the pin, so the recursion is one level deep.
+# the old test failing spuriously this way). SU19 extends the exported trio to
+# MODEL. KAPI_SUITE_PINNED terminates the re-entry: the inner run skips the pin,
+# so the recursion is one level deep.
 if [ -z "${KAPI_SUITE_PINNED:-}" ]; then
-    if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k KAPI_MODEL=delta sh "$0" >/dev/null 2>&1; then
+    if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k KAPI_MODEL=delta MODEL=epsilon sh "$0" >/dev/null 2>&1; then
         echo "ok: the suite is hermetic against exported KAPI_CONTEXT and KAPI_MODEL"
     else
-        echo "FAIL: exported KAPI_CONTEXT/KAPI_MODEL broke the suite" >&2; fail=1
+        echo "FAIL: exported KAPI_CONTEXT/KAPI_MODEL/MODEL broke the suite" >&2; fail=1
     fi
 fi
 
