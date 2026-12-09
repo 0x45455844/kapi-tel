@@ -188,4 +188,14 @@ sleep 0.3
 [ -S "$sock" ] && { echo "FAIL: socket survived tuned stop" >&2; fail=1; } \
     || echo "ok: socket removed after tuned stop"
 
+# The exit rule's second stop: the happy path already stopped the instance, and
+# the family ctl's stop on a free port is a no-op — pibar's exit rule assumes it,
+# and a rc=1 here read as "ED stop failed — the box may hold both engines" over a
+# box holding ONE (seen live on leg r-2026-12-09-143626).
+out=$(KAPI_SOCKET="$sock" python3 "$repo/kapi-ctl" stop "$tuned") || {
+    echo "FAIL: stop on a free port exited nonzero" >&2; exit 1; }
+printf '%s' "$out" | grep -q "nothing to stop" \
+    && echo "ok: stop on a free port is a no-op (the exit rule's second stop)" \
+    || { echo "FAIL: free-port stop: $out" >&2; fail=1; }
+
 [ "$fail" = 0 ] && echo "PASS: kapi-ctl" || exit 1

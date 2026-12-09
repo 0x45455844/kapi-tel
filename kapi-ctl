@@ -240,7 +240,17 @@ def main() -> int:
     if args.command == "restart":
         return restart(args)
 
-    sock = discover_socket(args.socket)
+    # stop against a free port is the family ctl's own no-op: pibar's exit rule
+    # assumes it (the happy path already stopped the ED, and the second stop must
+    # not read as a failure — a rc=1 here logged "ED stop failed — the box may
+    # hold both engines" over a box holding ONE). The read verbs keep the refusal.
+    if args.command == "stop":
+        sock = find_socket(args.socket)
+        if sock is None:
+            print("kapi-ctl: nothing to stop — no live instance")
+            return 0
+    else:
+        sock = discover_socket(args.socket)
     if args.command == "status":
         status, body = request(sock, "GET", "/status")
         if status != 200:
