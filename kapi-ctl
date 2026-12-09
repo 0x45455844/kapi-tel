@@ -180,8 +180,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Kapitsa instance control.")
     parser.add_argument("--socket", default=None, help="instance control socket")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("status", help="pretty-print /status")
-    sub.add_parser("stop", help="stop the instance (graceful)")
+    sub.add_parser("status", help="pretty-print /status").add_argument(
+        "port", nargs="?", default=None)
+    sub.add_parser("stop", help="stop the instance (graceful)").add_argument(
+        "port", nargs="?", default=None)
     # up/restart forward their arguments to kapi-up; REMAINDER cannot hold a
     # leading `--flag` across a subparser boundary, so the forwarding tail is
     # whatever parse_known_args leaves over (checked below for the other verbs).
@@ -196,8 +198,21 @@ def main() -> int:
     args.args = forwarded
     if args.command not in ("up", "restart") and forwarded:
         parser.error(f"{args.command}: unrecognized arguments: {' '.join(forwarded)}")
-    if getattr(args, "port", None) is None:
+    # The port positional on status/stop is the R9 shape: pibar's cold-start
+    # contract passes the recorded ED port as the argument (`kapi-ctl stop
+    # 8013`), the shape every twin ships. This box keeps ONE instance, so an
+    # explicit port that is not the box's tuned one names an engine this ctl
+    # does not manage — refused, naming both, rather than stopping the resident
+    # instance under a foreign port's name. The bare form falls to tune.local as
+    # always; key/logs keep their per-port files and are not judged here.
+    given_port = getattr(args, "port", None)
+    if given_port is None:
         args.port = tune_port()
+    elif args.command in ("status", "stop") and given_port != tune_port():
+        print(f"kapi-ctl: {args.command}: this box's Kapitsa instance is on "
+              f":{tune_port()}, not :{given_port} — refusing to touch an engine "
+              f"this ctl does not manage", file=sys.stderr)
+        return 1
 
     if args.command == "key":
         env = os.environ.get("KAPI_API_KEY")

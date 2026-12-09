@@ -133,4 +133,59 @@ grep -q -- "--model midbody-model --port 8013" "$scratch/up.args" \
 kill -KILL "$(cat "$scratch/pid3")" 2>/dev/null
 rm -f "$scratch/pid3"
 
+# --- the port door: the R9 shape pibar's cold-start contract speaks ----------
+# pibar's exit rule calls `kapi-ctl stop <port>` — the port as the argument,
+# the shape every twin ships (SU11's stop_cold_ed). This door used to refuse
+# the argument (SU12's residual: the exit rule logged "ED stop failed" and the
+# box held both engines), so the contract's stop half was dead on arrival.
+# Pinned both ways: the box's tuned port proceeds, a foreign port is refused
+# naming both — and the tuned port is read through the code's OWN reader, so
+# no second rule about tune.local exists here.
+start_fake() {
+    python3 "$here/fake_kapitsa.py" --socket "$sock" &
+    echo $! > "$scratch/pid"
+    for _ in $(seq 1 50); do
+        [ -S "$sock" ] && break
+        sleep 0.1
+    done
+    [ -S "$sock" ] || { echo "FAIL: fake never listened" >&2; exit 1; }
+}
+tuned=$(python3 -c "
+import importlib.util, importlib.machinery
+loader = importlib.machinery.SourceFileLoader('kapi_ctl', '$repo/kapi-ctl')
+spec = importlib.util.spec_from_loader('kapi_ctl', loader)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+print(m.tune_port())
+")
+wrong=$((tuned + 1))
+
+err=$(KAPI_SOCKET="$sock" python3 "$repo/kapi-ctl" status "$wrong" 2>&1) && fail=1
+printf '%s' "$err" | grep -q "not :$wrong" \
+    && echo "ok: status refuses a foreign port, naming both" \
+    || { echo "FAIL: status foreign port: $err" >&2; fail=1; }
+
+err=$(KAPI_SOCKET="$sock" python3 "$repo/kapi-ctl" stop "$wrong" 2>&1) && fail=1
+printf '%s' "$err" | grep -q "not :$wrong" \
+    && echo "ok: stop refuses a foreign port, naming both" \
+    || { echo "FAIL: stop foreign port: $err" >&2; fail=1; }
+
+# The plain stop above consumed the first fake; the tuned-port pins need it back.
+start_fake
+out=$(KAPI_SOCKET="$sock" python3 "$repo/kapi-ctl" status "$tuned") || {
+    echo "FAIL: status with the tuned port exited nonzero" >&2; exit 1; }
+printf '%s' "$out" | python3 -c "import json,sys; json.load(sys.stdin)" \
+    && echo "ok: status with the tuned port proceeds" \
+    || { echo "FAIL: status tuned: $out" >&2; fail=1; }
+
+# pibar's exact call: stop with the tuned port proceeds — 202, socket removed.
+out=$(KAPI_SOCKET="$sock" python3 "$repo/kapi-ctl" stop "$tuned") || {
+    echo "FAIL: stop with the tuned port exited nonzero" >&2; exit 1; }
+printf '%s' "$out" | grep -q "stop requested" \
+    && echo "ok: stop with the tuned port proceeds (pibar's call)" \
+    || { echo "FAIL: stop tuned: $out" >&2; fail=1; }
+sleep 0.3
+[ -S "$sock" ] && { echo "FAIL: socket survived tuned stop" >&2; fail=1; } \
+    || echo "ok: socket removed after tuned stop"
+
 [ "$fail" = 0 ] && echo "PASS: kapi-ctl" || exit 1
