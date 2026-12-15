@@ -208,6 +208,7 @@ def write_served_window(port: int, served_id: str, context_tokens: int) -> str:
         return f"models.json: none at {path} — row not written"
     lock_fd = os.open(path.parent, os.O_RDONLY)
     try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
         config = json.loads(path.read_text())
         providers = config.get("providers", {})
         provider = providers.get(provider_name)
