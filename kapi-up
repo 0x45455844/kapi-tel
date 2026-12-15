@@ -11,8 +11,11 @@
                               shape (`kapi-ctl up <port>` with MODEL= set):
                               the declaration answers over KAPI_MODEL
   kapi-up --port 8100 --context 128k --slots 2
-  KAPI_CONTEXT=420k kapi-up   context from tune.local, else the environment
-                              (same precedence as KAPI_PORT: CLI > file > env)
+  KAPI_CONTEXT=420k kapi-up   context precedence (C30): --context, then the
+                              answering models.list entry's ctx column (the
+                              box's own table), then tune.local's KAPI_CONTEXT,
+                              else the environment — nothing answering leaves
+                              the window to the engine's own default
   kapi-up --private           127.0.0.1 only (kapitsa's default binds 0.0.0.0)
   kapi-up --wait 900          first start downloads gigabytes; wait longer
 
@@ -21,22 +24,33 @@ instance's control socket to report state `ready` (or `released`, which also
 serves — the next request loads), then prints the endpoint lines and exits.
 A live instance already holding the socket is refused: one engine at a time.
 
+When the instance is ready, the served window (/status's context_length for
+the served id) is written into pi's models.json contextWindow — the row-write
+of the engines.md Context window ruling: pi's compaction never disagrees with
+the engine's cap. A served id no row names is a note, never a new row;
+--foreground execs the engine and writes nothing.
+
 Any argument after `--` is printed as a pi hint, not passed to the engine.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import glob
 import http.client
 import json
 import os
 import signal
 import socket
+import stat
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
+from urllib.parse import urlparse
 
 LOG_DIR = Path.home() / "Library" / "Logs" / "kapi-tel"
 KEY_DIR = Path.home() / "Library" / "Application Support" / "kapi-tel" / "api-keys"
@@ -93,10 +107,13 @@ def live_instance() -> str | None:
     return None
 
 
-def menu_entries(repo: Path) -> list[tuple[str, str]]:
-    """models.list (gitignored, per box): `alias | label` per line, blank lines
-    and # comments skipped. The menu is per-box — hardware differs — and the
-    FIRST entry is the box default for the non-interactive start."""
+def menu_entries(repo: Path) -> list[tuple[str, str, str]]:
+    """models.list (gitignored, per box): `alias | label [| ctx]` per line,
+    blank lines and # comments skipped. The menu is per-box — hardware differs
+    — and the FIRST entry is the box default for the non-interactive start.
+    The optional third column is the box's ctx table (C30): the window the
+    model is served at, in the engine's own dialect (`420k`, `1m`, `max`).
+    A two-column entry answers nothing and falls through to the box fallback."""
     menu = repo / "models.list"
     if not menu.exists():
         return []
@@ -105,18 +122,20 @@ def menu_entries(repo: Path) -> list[tuple[str, str]]:
         entry = raw.split("#", 1)[0].strip()
         if not entry:
             continue
-        alias, _, label = entry.partition("|")
-        entries.append((alias.strip(), label.strip()))
+        parts = [part.strip() for part in entry.split("|")]
+        entries.append((parts[0],
+                        parts[1] if len(parts) > 1 else "",
+                        parts[2] if len(parts) > 2 else ""))
     return entries
 
 
-def pick_model(entries: list[tuple[str, str]], box_default: str) -> str:
+def pick_model(entries: list[tuple[str, str, str]], box_default: str) -> str:
     """splash-up's shape on an interactive tty: the numbered menu, [1] the
     default, a pasted org/repo id passes through (kapitsa's --model takes a
     catalog alias or an HF repo), anything else dies with the reason."""
     print("kapi-up: which model?")
     if entries:
-        for i, (alias, label) in enumerate(entries, 1):
+        for i, (alias, label, _ctx) in enumerate(entries, 1):
             print(f"  {i}) {alias:<16} {label}")
     else:
         print("  (no models.list yet — stock default.)")
@@ -160,6 +179,75 @@ def ensure_api_key(port: int) -> str:
     return key
 
 
+def is_local(url) -> bool:
+    """Is this endpoint on THIS machine? A port number says nothing about which
+    machine — splash-up's writer carries the same guard: this box declares a
+    remote engine on a local port number, and a suffix match would append into
+    the wrong provider's catalogue."""
+    return (urlparse(str(url)).hostname or "").lower() in (
+        "localhost", "127.0.0.1", "0.0.0.0", "::1")
+
+
+def write_served_window(port: int, served_id: str, context_tokens: int) -> str:
+    """C30's row-write: the window the engine just served lands in pi's
+    models.json, so pi's compaction threshold never disagrees with the engine's
+    cap (engines.md § Context window — the flow is unidirectional: up writes,
+    the engine never reads a pi file to aim itself). Shaped after splash-up's
+    writer: flock the directory, find the provider by name then by loopback
+    port, update the ONE row that names the served id, build-then-swap through
+    a temp file with a one-shot .bak. Touch NOTHING when the row already
+    agrees — models.json is tracked on this box, and a launch must not churn
+    it. A served id no row names is a note, never a new row: the row's other
+    fields (input, sampling) are wired by hand, and inventing them here would
+    guess at vision the import path may have dropped."""
+    provider_name = os.environ.get("KAPI_PROVIDER_NAME", "Kapitsa")
+    agent_dir = Path(os.environ.get("PI_CODING_AGENT_DIR")
+                     or Path.home() / ".pi" / "agent")
+    path = agent_dir / "models.json"
+    if not path.exists():
+        return f"models.json: none at {path} — row not written"
+    lock_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        config = json.loads(path.read_text())
+        providers = config.get("providers", {})
+        provider = providers.get(provider_name)
+        if provider is None:
+            provider = next((p for p in providers.values()
+                             if is_local(p.get("baseUrl", ""))
+                             and str(p.get("baseUrl", "")).rstrip("/").endswith(
+                                 (f":{port}", f":{port}/v1"))), None)
+        if provider is None:
+            return f"models.json: no provider for :{port} — row not written"
+        row = next((m for m in provider.get("models", [])
+                    if m.get("id") == served_id), None)
+        if row is None:
+            return (f"models.json: no row for '{served_id}' on :{port} — "
+                    "wire the row by hand, contextWindow not written")
+        if row.get("contextWindow") == context_tokens:
+            return f"models.json: '{served_id}' already at {context_tokens} — untouched"
+        old = row.get("contextWindow")
+        row["contextWindow"] = context_tokens
+        # Build the new file first and validate it; only then swap, so a
+        # failure can never leave the original without its replacement.
+        fd, tmp = tempfile.mkstemp(dir=path.parent)
+        try:
+            with os.fdopen(fd, "w") as out:
+                json.dump(config, out, indent=2)
+                out.write("\n")
+            os.chmod(tmp, stat.S_IMODE(path.stat().st_mode))
+            json.loads(Path(tmp).read_text())
+            backup = path.with_suffix(path.suffix + ".bak")
+            if not backup.exists():
+                os.replace(path, backup)
+            os.replace(tmp, path)
+        finally:
+            with suppress(FileNotFoundError):
+                os.unlink(tmp)
+        return f"models.json: '{served_id}' contextWindow {old} -> {context_tokens}"
+    finally:
+        os.close(lock_fd)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start a Kapitsa server in the background.")
     parser.add_argument("--model", default=None,
@@ -179,7 +267,6 @@ def main() -> int:
     repo = Path(__file__).resolve().parent
     tune = tune_values(repo)
     port = args.port or int(tune.get("KAPI_PORT") or os.environ.get("KAPI_PORT") or 8000)
-    context = args.context or tune.get("KAPI_CONTEXT") or os.environ.get("KAPI_CONTEXT") or ""
     # splash-up's shape: --model wins, then MODEL (the contract's declaration —
     # pibar's R9 env, SU19), then KAPI_MODEL, then — on a terminal — the menu
     # from this box's models.list; no tty (a script, an agent, CI) takes the box
@@ -191,6 +278,14 @@ def main() -> int:
              or os.environ.get("KAPI_MODEL") or "")
     if not model:
         model = pick_model(entries, box_default) if sys.stdin.isatty() else box_default
+    # C30's precedence: the explicit --context, then the box's OWN table (the
+    # ctx column of the answering entry — the engine's declaration file owns
+    # the per-model window), then the box fallback (tune.local, then the
+    # environment), then nothing: the engine's own default. KAPI_CONTEXT is
+    # demoted to that fallback — a standing box decision, not a per-model fact.
+    table_ctx = next((ctx for alias, _label, ctx in entries if alias == model), "")
+    context = (args.context or table_ctx
+               or tune.get("KAPI_CONTEXT") or os.environ.get("KAPI_CONTEXT") or "")
     cmd = ["kapitsa", "serve", "--model", model, "--port", str(port)]
     if not args.no_key:
         cmd += ["--api-key", ensure_api_key(port)]
@@ -249,11 +344,26 @@ def main() -> int:
             state = status.get("state")
             if state in ("ready", "released"):
                 api = status.get("api_url") or f"http://127.0.0.1:{port}"
+                served = status.get("model") or {}
+                served_id = str(served.get("id") or model)
                 print(f"kapi-up: ready — {api} (model {model}, state {state})")
                 print(f"  curl:  {api}/v1/chat/completions")
-                print(f"  pi:    base URL {api}/v1, "
-                      "model " + str((status.get('model') or {}).get('id', model)))
+                print(f"  pi:    base URL {api}/v1, model {served_id}")
                 print(f"  watch: kapi-tel   ·   stop: kapi-ctl stop")
+                # C30's row-write: the engine is up and has answered the served
+                # window — land it in pi's models.json. The launch has already
+                # succeeded: a write that cannot happen is a loud note, never a
+                # failure of the up.
+                served_ctx = served.get("context_length")
+                if not isinstance(served_ctx, int) or served_ctx <= 0:
+                    print("kapi-up: models.json: /status carries no context_length"
+                          " — row untouched", file=sys.stderr)
+                else:
+                    try:
+                        print("kapi-up: " + write_served_window(port, served_id, served_ctx))
+                    except (OSError, json.JSONDecodeError) as exc:
+                        print(f"kapi-up: models.json write failed ({exc})"
+                              " — row untouched", file=sys.stderr)
                 return 0
             if state == "stopping":
                 print("kapi-up: instance is stopping — refusing to wait on it", file=sys.stderr)

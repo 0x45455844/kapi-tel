@@ -1,11 +1,13 @@
 #!/bin/sh
 # tests/kapi-up.sh — the argv kapi-up assembles: the context seam's precedence
-# (CLI > tune.local > environment > none) and the model menu (non-tty first
-# entry, KAPI_MODEL override, tty menu through a real pty), pinned through a
-# fake kapitsa that records argv and exits. The fake starts no engine and
-# listens on no socket, so kapi-up's ready-wait reports its exit ("kapitsa
-# serve exited 0") and the verb exits 1 — the assertion is the recorded argv,
-# not the exit code.
+# (CLI > the menu's ctx column > tune.local > environment > none — C30) and
+# the model menu (non-tty first entry, KAPI_MODEL override, tty menu through a
+# real pty), pinned through a fake kapitsa that records argv and exits. That
+# fake starts no engine and listens on no socket, so kapi-up's ready-wait
+# reports its exit ("kapitsa serve exited 0") and the verb exits 1 — the
+# assertion is the recorded argv, not the exit code. The C30 row-write section
+# is the exception: it runs the suite's socket-serving fake (fake_kapitsa.py)
+# so the ready path completes and the models.json write is asserted.
 
 set -u
 
@@ -222,6 +224,153 @@ grep -q "no such choice" "$scratch/tty.out" 2>/dev/null \
     && echo "ok: an out-of-range choice dies with the reason, starts nothing" \
     || { echo "FAIL: bad choice: $(cat "$scratch/tty.out" 2>/dev/null | tr -d '\r')" >&2; fail=1; }
 rm -f "$scratch/bin/models.list"
+
+# --- C30: the ctx column -------------------------------------------------------
+# The menu's third column is the box's context table: it answers for the model
+# that answers the table, under --context and over the box fallback
+# (tune.local / environment). The recording fake above dies, so the assertion
+# is the recorded argv again.
+printf 'alpha | the first | 420k\nbeta | the second\n' > "$scratch/bin/models.list"
+
+# The table answers when nothing hand-set does.
+write_tune "__NONE__"
+run_kapiup
+grep -q -- "--context 420k" "$scratch/args" \
+    && echo "ok: C30: the menu's ctx column answers a bare start" \
+    || { echo "FAIL: table: $(cat "$scratch/args" 2>/dev/null) | $(cat "$scratch/out")" >&2; fail=1; }
+
+# --context still wins over the table, once.
+(cd "$scratch/bin" \
+    && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL HOME="$scratch" \
+           KAPITSA_HOME="$scratch/kapitsa" \
+           PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" \
+           python3 kapi-up --context 128k) >"$scratch/out" 2>&1
+grep -q -- "--context 128k" "$scratch/args" && ! grep -q -- "420k" "$scratch/args" \
+    && echo "ok: C30: --context wins over the table" \
+    || { echo "FAIL: cli vs table: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+# The table wins over the box fallback (KAPI_CONTEXT demoted beneath it).
+write_tune "KAPI_CONTEXT=999k"
+run_kapiup
+grep -q -- "--context 420k" "$scratch/args" \
+    && echo "ok: C30: the ctx column wins over tune.local's KAPI_CONTEXT" \
+    || { echo "FAIL: table vs tune: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+# An entry without ctx — or a model the table does not name — falls through
+# to the box fallback.
+run_kapiup KAPI_MODEL=beta
+grep -q -- "--context 999k" "$scratch/args" \
+    && echo "ok: C30: a ctx-less entry falls through to the box fallback" \
+    || { echo "FAIL: ctx-less: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+run_kapiup MODEL=org/repo
+grep -q -- "--context 999k" "$scratch/args" \
+    && echo "ok: C30: a pasted repo id falls through to the box fallback" \
+    || { echo "FAIL: repo id: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+write_tune "__NONE__"
+rm -f "$scratch/bin/models.list"
+
+# --- C30: the row-write ----------------------------------------------------------
+# The ctx column is what kapi-up PASSES; the row-write is what it LANDS: the
+# served window (/status's context_length) into the served id's row in pi's
+# models.json. This needs a fake that serves a REAL control socket — the
+# suite's own fake_kapitsa.py — so the ready path completes. HOME is a
+# scratch, so the writer's $HOME/.pi/agent/models.json is hermetic too.
+runC="$scratch/c30row"
+mkdir -p "$runC/bin" "$runC/kapitsa/run" "$runC/.pi/agent"
+cp "$repo/kapi-up" "$runC/bin/kapi-up"
+cat > "$runC/bin/kapitsa" <<'FAKE'
+#!/bin/sh
+echo "$@" > "$KAPI_ARGS"
+exec python3 "$FAKE_KAPITSA" --socket "$FAKE_SOCKET" --model "$FAKE_MODEL_ID"
+FAKE
+chmod +x "$runC/bin/kapitsa"
+cat > "$runC/.pi/agent/models.json" <<'JSON'
+{
+  "providers": {
+    "Kapitsa": {
+      "baseUrl": "http://localhost:8013/v1",
+      "api": "openai-completions",
+      "apiKey": "fake",
+      "models": [
+        { "id": "other-model", "contextWindow": 1 },
+        { "id": "fake-served", "reasoning": true, "input": ["text"] }
+      ]
+    }
+  }
+}
+JSON
+
+# launch_row <served-id> — one kapi-up against the socket fake. The launched
+# fake serves forever and holds the pidfile's pid, so the runner kills it and
+# waits it out before returning: a stale socket would read as a live instance
+# and refuse the next start.
+launch_row() {
+    rm -f "$runC/args" "$runC/out"
+    (cd "$runC/bin" \
+        && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL HOME="$runC" \
+               KAPITSA_HOME="$runC/kapitsa" \
+               PATH="$runC/bin:$PATH" KAPI_ARGS="$runC/args" \
+               FAKE_KAPITSA="$here/fake_kapitsa.py" \
+               FAKE_SOCKET="$runC/kapitsa/run/fake.sock" \
+               FAKE_MODEL_ID="$1" \
+               python3 kapi-up --port 8013) >"$runC/out" 2>&1
+    rc=$?
+    pidfile="$runC/Library/Logs/kapi-tel/serve-8013.pid"
+    if [ -f "$pidfile" ]; then
+        kill "$(cat "$pidfile")" 2>/dev/null
+        for _ in $(seq 1 50); do
+            kill -0 "$(cat "$pidfile")" 2>/dev/null || break
+            sleep 0.1
+        done
+    fi
+    rm -f "$runC/kapitsa/run/fake.sock"
+    return $rc
+}
+
+# row_ctx <id> — the served row's contextWindow, or nothing.
+row_ctx() {
+    python3 - "$runC/.pi/agent/models.json" "$1" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1]))
+rows = {m["id"]: m for m in cfg["providers"]["Kapitsa"]["models"]}
+print(rows.get(sys.argv[2], {}).get("contextWindow"))
+PY
+}
+
+# The served window lands in the row that names the served id (the fake
+# reports 262144); the other row is untouched; the launch exits 0.
+launch_row fake-served
+rc=$?
+if [ "$rc" != 0 ]; then
+    echo "FAIL: C30 row-write: kapi-up exited $rc: $(cat "$runC/out")" >&2; fail=1
+elif [ "$(row_ctx fake-served)" != 262144 ]; then
+    echo "FAIL: C30 row-write: served row contextWindow = $(row_ctx fake-served)" >&2; fail=1
+elif [ "$(row_ctx other-model)" != 1 ]; then
+    echo "FAIL: C30 row-write: the agreeing row changed" >&2; fail=1
+else
+    echo "ok: C30: the served window lands in the row that names the served id"
+fi
+
+# A second up on an agreeing row: the note says untouched, the file stands.
+cp "$runC/.pi/agent/models.json" "$runC/after-first"
+launch_row fake-served
+rc=$?
+if [ "$rc" = 0 ] && grep -q "untouched" "$runC/out" \
+    && cmp -s "$runC/after-first" "$runC/.pi/agent/models.json"; then
+    echo "ok: C30: a second up leaves an agreeing row untouched"
+else
+    echo "FAIL: C30 idempotent (rc $rc): $(cat "$runC/out")" >&2; fail=1
+fi
+
+# A served id no row names: a note, never a new row — the file is untouched.
+launch_row fake-unknown
+rc=$?
+if [ "$rc" = 0 ] && grep -q "no row for 'fake-unknown'" "$runC/out" \
+    && cmp -s "$runC/after-first" "$runC/.pi/agent/models.json"; then
+    echo "ok: C30: a rowless served id is a note; the file is untouched"
+else
+    echo "FAIL: C30 rowless (rc $rc): $(cat "$runC/out")" >&2; fail=1
+fi
 
 # --- KA1: the two mid-shutdown catch sites -------------------------------------
 # A socket whose server dies between header and body raises IncompleteRead —

@@ -1,9 +1,13 @@
 # kapi-tel model menu — per box, gitignored. Copy this file to models.list
 # and edit: hardware differs per box, so the menu does too.
 #
-# Format: one Kapitsa catalog alias per line, `alias | label`.
+# Format: one Kapitsa catalog alias per line, `alias | label [| ctx]`.
 # Blank and `#` lines are comments; the FIRST entry is the box default
-# (what `kapi-up` without --model starts).
+# (what `kapi-up` without --model starts). The optional ctx column is the
+# box's context table (C30): the window the model is served at, in the
+# engine's dialect (`420k`, `1m`, `max`). Precedence: --context, then this
+# column, then tune.local's KAPI_CONTEXT, then the environment; up writes
+# the SERVED window into pi's models.json row for the served id.
 #
 # Aliases are Kapitsa's catalog names, not HF ids — see
 # https://github.com/nace-ai/kapitsa/blob/main/docs/models.md
