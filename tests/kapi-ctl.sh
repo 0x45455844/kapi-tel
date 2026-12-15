@@ -138,7 +138,7 @@ rm -f "$scratch/pid3"
 
 # --- the port door: the R9 shape pibar's cold-start contract speaks ----------
 # pibar's exit rule calls `kapi-ctl stop <port>` — the port as the argument,
-# the shape every twin ships (SU11's stop_cold_ed). This door used to refuse
+# the shape every twin ships (pibar's stop_cold_ed). This door used to refuse
 # the argument (SU12's residual: the exit rule logged "ED stop failed" and the
 # box held both engines), so the contract's stop half was dead on arrival.
 # Pinned both ways: the box's tuned port proceeds, a foreign port is refused
