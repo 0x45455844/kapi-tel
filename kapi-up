@@ -65,9 +65,10 @@ DEFAULT_MODEL = "35b"
 
 def tune_values(repo: Path) -> dict:
     """tune.local (gitignored, beside the scripts): one NAME=value per line —
-    the box's standing decisions. A non-empty export wins
-    over the file (this run's ask outranks a standing decision); --port on the
-    command line wins over both; `mv tune.local tune.local.off` starts
+    the box's standing decisions. A non-empty export wins over the file,
+    and over the command-line flags too (the env knob is this run's
+    strongest ask); the flag wins over the file; `mv tune.local
+    tune.local.off` starts
     without it once."""
     values = {}
     tune = repo / "tune.local"
