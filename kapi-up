@@ -7,11 +7,12 @@
                               (org/repo). No tty: the first menu entry, else `35b`
   kapi-up --model super-vl    start that catalog model (wins over the menu)
   KAPI_MODEL=super-vl kapi-up the same, from the environment
-  MODEL=super-vl kapi-up      the same from the contract's env — pibar's R9
-                              shape (`kapi-ctl up <port>` with MODEL= set):
-                              the declaration answers over KAPI_MODEL
+  MODEL=super-vl kapi-up      the same from the contract's env — pibar's
+                              cold-start contract (`kapi-ctl up <port>` with
+                              MODEL= set): the declaration answers over
+                              KAPI_MODEL
   kapi-up --port 8100 --context 128k --slots 2
-  KAPI_CONTEXT=420k kapi-up   context precedence (C30): --context, then the
+  KAPI_CONTEXT=420k kapi-up   context precedence: --context, then the
                               answering models.list entry's ctx column (the
                               box's own table), then tune.local's KAPI_CONTEXT,
                               else the environment — nothing answering leaves
@@ -100,7 +101,7 @@ def live_instance() -> str | None:
                     return path
         except (OSError, http.client.HTTPException, json.JSONDecodeError):
             # A socket mid-shutdown dies between header and body: that is
-            # IncompleteRead, an HTTPException, not an OSError (KA1).
+            # IncompleteRead, an HTTPException, not an OSError.
             continue
         finally:
             conn.close()
@@ -111,7 +112,7 @@ def menu_entries(repo: Path) -> list[tuple[str, str, str]]:
     """models.list (gitignored, per box): `alias | label [| ctx]` per line,
     blank lines and # comments skipped. The menu is per-box — hardware differs
     — and the FIRST entry is the box default for the non-interactive start.
-    The optional third column is the box's ctx table (C30): the window the
+    The optional third column is the box's ctx table: the window the
     model is served at, in the engine's own dialect (`420k`, `1m`, `max`).
     A two-column entry answers nothing and falls through to the box fallback."""
     menu = repo / "models.list"
@@ -189,7 +190,7 @@ def is_local(url) -> bool:
 
 
 def write_served_window(port: int, served_id: str, context_tokens: int) -> str:
-    """C30's row-write: the window the engine just served lands in pi's
+    """The row-write: the window the engine just served lands in pi's
     models.json, so pi's compaction threshold never disagrees with the engine's
     cap (engines.md § Context window — the flow is unidirectional: up writes,
     the engine never reads a pi file to aim itself). Shaped after splash-up's
@@ -268,8 +269,8 @@ def main() -> int:
     repo = Path(__file__).resolve().parent
     tune = tune_values(repo)
     port = args.port or int(tune.get("KAPI_PORT") or os.environ.get("KAPI_PORT") or 8000)
-    # splash-up's shape: --model wins, then MODEL (the contract's declaration —
-    # pibar's R9 env, SU19), then KAPI_MODEL, then — on a terminal — the menu
+    # splash-up's shape: --model wins, then MODEL (the cold-start contract's
+    # declaration), then KAPI_MODEL, then — on a terminal — the menu
     # from this box's models.list; no tty (a script, an agent, CI) takes the box
     # default deterministically: the first menu entry, else the stock default.
     # Never a silent surprise download of the stock model.
@@ -279,7 +280,7 @@ def main() -> int:
              or os.environ.get("KAPI_MODEL") or "")
     if not model:
         model = pick_model(entries, box_default) if sys.stdin.isatty() else box_default
-    # C30's precedence: the explicit --context, then the box's OWN table (the
+    # The precedence: the explicit --context, then the box's OWN table (the
     # ctx column of the answering entry — the engine's declaration file owns
     # the per-model window), then the box fallback (tune.local, then the
     # environment), then nothing: the engine's own default. KAPI_CONTEXT is
@@ -336,7 +337,7 @@ def main() -> int:
                     continue
                 status = json.loads(response.read())
             except (OSError, http.client.HTTPException, json.JSONDecodeError):
-                # The same mid-shutdown death inside the ready-wait loop (KA1).
+                # The same mid-shutdown death inside the ready-wait loop.
                 continue
             finally:
                 conn.close()
@@ -351,7 +352,7 @@ def main() -> int:
                 print(f"  curl:  {api}/v1/chat/completions")
                 print(f"  pi:    base URL {api}/v1, model {served_id}")
                 print(f"  watch: kapi-tel   ·   stop: kapi-ctl stop")
-                # C30's row-write: the engine is up and has answered the served
+                # The row-write: the engine is up and has answered the served
                 # window — land it in pi's models.json. The launch has already
                 # succeeded: a write that cannot happen is a loud note, never a
                 # failure of the up.

@@ -12,10 +12,11 @@ protocol 1: GET /status) and renders a compact dashboard:
   - recent finished requests: tokens and average tok/s, kept on screen while
     idle so the last request's numbers don't vanish when it leaves /status
 
-The render path carries BOTH views (TN4): the native dashboard above, then the
+The render path carries BOTH views: the native dashboard above, then the
 columnar block of the common telemetry schema (tel_schema.py's spine) — the
 adapter is tel_schema.to_common, the same map the validator pins, so the two
-cannot drift (roadmap R11: this repo carries its own copy of the schema).
+cannot drift (the duplication ruling: this repo carries its own copy of the
+schema — re-copy, do not merge).
 Kapitsa's seven ABSENTs (TTFT, prefill rate, queue depth, four lifetime
 counters) render as ? — the mapping says what is not there, and the fixture
 pins the absence.

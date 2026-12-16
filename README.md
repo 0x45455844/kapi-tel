@@ -33,7 +33,7 @@ kapi-up --model 35b        # engine up + verified; prints the endpoint lines
 kapi-up                    # on a terminal: the menu from models.list
                            # (choice, [1] default, or paste an id); no tty:
                            # the first entry, else 35b. MODEL= overrides (the
-                           # contract's env, pibar's R9 shape), then KAPI_MODEL
+                           # cold-start contract's env), then KAPI_MODEL
 kapi-up --private          # 127.0.0.1 only (kapitsa's default binds 0.0.0.0)
 kapi-up --port 8100 --context 128k --slots 2
 KAPI_PORT=8300 kapi-up     # port from the environment (per-box default)
@@ -85,7 +85,7 @@ share, from the change between two ticks), and active requests.
 `models.list.example` and edit — hardware differs per box. Aliases are
 Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
 …), not HF ids; `kapitsa doctor` prints what fits this Mac. The optional
-`ctx` column is the box's context table (C30): the window the model is
+`ctx` column is the box's context table: the window the model is
 served at, in the engine's dialect (`420k`, `1m`, `max`). Precedence:
 `--context` wins, then the answering entry's ctx, then tune.local's
 `KAPI_CONTEXT`, then the environment — nothing answering leaves it to the
@@ -100,7 +100,7 @@ models.json — a served id no row names is a note, never a new row.
 | `~/Library/Logs/kapi-tel/serve-<port>.log` | server output (kapi-up starts) |
 | `~/Library/Logs/kapi-tel/serve-<port>.pid` | pid, written by `kapi-up` |
 | `~/Library/Application Support/kapi-tel/api-keys/<port>` | per-port API key (generated once by `kapi-up`, `0600`; `kapi-ctl key` reads it) |
-| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the box fallback context (under the menu's ctx column — C30). The file wins over an export, `--port`/`--context` win over the file, `mv tune.local tune.local.off` starts without it once (the splash-tel convention) |
+| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the box fallback context (under the menu's ctx column). The file wins over an export, `--port`/`--context` win over the file, `mv tune.local tune.local.off` starts without it once (the splash-tel convention) |
 | `~/.cache/kapitsa/run/*.sock` | instance control sockets (Kapitsa's own) |
 | `models.list` | per-box menu (gitignored; format above) |
 
@@ -113,13 +113,13 @@ models.json — a served id no row names is a note, never a new row.
 - `kapi-up` — the everyday launcher: background serve + ready-wait + endpoint lines
 - `kapi-tel` — live /status dashboard (control socket, protocol 1)
 - `tests/` — a fake Kapitsa on a real Unix socket, a rigged one that dies
-  mid-response (the stop-wait loop's flake, pinned), + the three test scripts
+  mid-response (the stop-wait loop's flake, pinned), + the suites `.gate` runs
 
 ## Not yet (the M5 box picks these up)
 
 - pi `models.json` row wiring (`splash-up` keeps the row's id on what it
   serves; kapi-up writes the served `contextWindow` into a row that already
-  names the served id — C30 — but the row itself, its id and input, is
+  names the served id — but the row itself, its id and input, is
   still wired by hand)
 - `kapi-webui` / `kapi-mirror` (splash-webui's page + mirrors)
 - the engine-view token (`run/<instance>.token`, for `GET /engine`)

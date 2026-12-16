@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fake_midbody_death.py — a Kapitsa that dies mid-response (R1-F1's fixture).
+"""fake_midbody_death.py — a Kapitsa that dies mid-response.
 
 Answers the discovery and config /status polls in full, takes POST /stop, then
 on the NEXT /status poll sends the response headers with a large Content-Length

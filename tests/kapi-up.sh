@@ -1,11 +1,11 @@
 #!/bin/sh
 # tests/kapi-up.sh — the argv kapi-up assembles: the context seam's precedence
-# (CLI > the menu's ctx column > tune.local > environment > none — C30) and
+# (CLI > the menu's ctx column > tune.local > environment > none) and
 # the model menu (non-tty first entry, KAPI_MODEL override, tty menu through a
 # real pty), pinned through a fake kapitsa that records argv and exits. That
 # fake starts no engine and listens on no socket, so kapi-up's ready-wait
 # reports its exit ("kapitsa serve exited 0") and the verb exits 1 — the
-# assertion is the recorded argv, not the exit code. The C30 row-write section
+# assertion is the recorded argv, not the exit code. The row-write section
 # is the exception: it runs the suite's socket-serving fake (fake_kapitsa.py)
 # so the ready path completes and the models.json write is asserted.
 
@@ -42,11 +42,10 @@ write_tune() {
 
 # run_kapiup [extra env assignments...] — the recorded argv lands in $scratch/args.
 # env -u first: the suite is hermetic whatever the outer shell exports — the
-# standing seams (R1-F1 of the context round: an exported KAPI_CONTEXT made the
-# bare-start case fail spuriously; R1-F1 of the menu round: an exported
-# KAPI_MODEL made three menu cases fail; SU19 adds the contract's MODEL, which
-# would answer over the box default in every bare case). A later NAME=value
-# assignment in the same env call still wins over the -u.
+# standing seams (an exported KAPI_CONTEXT made the bare-start case fail
+# spuriously; an exported KAPI_MODEL made three menu cases fail; the
+# contract's MODEL would answer over the box default in every bare case). A
+# later NAME=value assignment in the same env call still wins over the -u.
 run_kapiup() {
     rm -f "$scratch/args"
     (cd "$scratch/bin" \
@@ -117,7 +116,7 @@ grep -q -- "--model gamma" "$scratch/args" \
     && echo "ok: KAPI_MODEL overrides the menu default" \
     || { echo "FAIL: KAPI_MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
-# SU19: the contract's MODEL answers over the box default — the declaration is
+# The contract's MODEL answers over the box default — the declaration is
 # not the menu's first entry, so the pin discriminates (the bare case above
 # starts `alpha`; a dropped MODEL would record alpha, not super-vl).
 run_kapiup MODEL=super-vl
@@ -157,7 +156,7 @@ feed = sys.argv[1]
 scratch = os.environ["KAPI_TEST_SCRATCH"]
 base = dict(os.environ)
 # The tty path is hermetic too: both standing seams stripped from the inherited
-# environment (menu round R1-F1 — an exported KAPI_MODEL made three cases fail).
+# environment (an exported KAPI_MODEL made three cases fail).
 base.pop("KAPI_CONTEXT", None)
 base.pop("KAPI_MODEL", None)
 base.pop("MODEL", None)
@@ -225,7 +224,7 @@ grep -q "no such choice" "$scratch/tty.out" 2>/dev/null \
     || { echo "FAIL: bad choice: $(cat "$scratch/tty.out" 2>/dev/null | tr -d '\r')" >&2; fail=1; }
 rm -f "$scratch/bin/models.list"
 
-# --- C30: the ctx column -------------------------------------------------------
+# --- the ctx column ---------------------------------------------------------------
 # The menu's third column is the box's context table: it answers for the model
 # that answers the table, under --context and over the box fallback
 # (tune.local / environment). The recording fake above dies, so the assertion
@@ -236,7 +235,7 @@ printf 'alpha | the first | 420k\nbeta | the second\n' > "$scratch/bin/models.li
 write_tune "__NONE__"
 run_kapiup
 grep -q -- "--context 420k" "$scratch/args" \
-    && echo "ok: C30: the menu's ctx column answers a bare start" \
+    && echo "ok: the menu's ctx column answers a bare start" \
     || { echo "FAIL: table: $(cat "$scratch/args" 2>/dev/null) | $(cat "$scratch/out")" >&2; fail=1; }
 
 # --context still wins over the table, once.
@@ -246,36 +245,36 @@ grep -q -- "--context 420k" "$scratch/args" \
            PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" \
            python3 kapi-up --context 128k) >"$scratch/out" 2>&1
 grep -q -- "--context 128k" "$scratch/args" && ! grep -q -- "420k" "$scratch/args" \
-    && echo "ok: C30: --context wins over the table" \
+    && echo "ok: --context wins over the table" \
     || { echo "FAIL: cli vs table: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
 # The table wins over the box fallback (KAPI_CONTEXT demoted beneath it).
 write_tune "KAPI_CONTEXT=999k"
 run_kapiup
 grep -q -- "--context 420k" "$scratch/args" \
-    && echo "ok: C30: the ctx column wins over tune.local's KAPI_CONTEXT" \
+    && echo "ok: the ctx column wins over tune.local's KAPI_CONTEXT" \
     || { echo "FAIL: table vs tune: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
 # An entry without ctx — or a model the table does not name — falls through
 # to the box fallback.
 run_kapiup KAPI_MODEL=beta
 grep -q -- "--context 999k" "$scratch/args" \
-    && echo "ok: C30: a ctx-less entry falls through to the box fallback" \
+    && echo "ok: a ctx-less entry falls through to the box fallback" \
     || { echo "FAIL: ctx-less: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 run_kapiup MODEL=org/repo
 grep -q -- "--context 999k" "$scratch/args" \
-    && echo "ok: C30: a pasted repo id falls through to the box fallback" \
+    && echo "ok: a pasted repo id falls through to the box fallback" \
     || { echo "FAIL: repo id: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 write_tune "__NONE__"
 rm -f "$scratch/bin/models.list"
 
-# --- C30: the row-write ----------------------------------------------------------
+# --- the row-write -----------------------------------------------------------------
 # The ctx column is what kapi-up PASSES; the row-write is what it LANDS: the
 # served window (/status's context_length) into the served id's row in pi's
 # models.json. This needs a fake that serves a REAL control socket — the
 # suite's own fake_kapitsa.py — so the ready path completes. HOME is a
 # scratch, so the writer's $HOME/.pi/agent/models.json is hermetic too.
-runC="$scratch/c30row"
+runC="$scratch/rowwrite"
 mkdir -p "$runC/bin" "$runC/kapitsa/run" "$runC/.pi/agent"
 cp "$repo/kapi-up" "$runC/bin/kapi-up"
 cat > "$runC/bin/kapitsa" <<'FAKE'
@@ -342,13 +341,13 @@ PY
 launch_row fake-served
 rc=$?
 if [ "$rc" != 0 ]; then
-    echo "FAIL: C30 row-write: kapi-up exited $rc: $(cat "$runC/out")" >&2; fail=1
+    echo "FAIL: row-write: kapi-up exited $rc: $(cat "$runC/out")" >&2; fail=1
 elif [ "$(row_ctx fake-served)" != 262144 ]; then
-    echo "FAIL: C30 row-write: served row contextWindow = $(row_ctx fake-served)" >&2; fail=1
+    echo "FAIL: row-write: served row contextWindow = $(row_ctx fake-served)" >&2; fail=1
 elif [ "$(row_ctx other-model)" != 1 ]; then
-    echo "FAIL: C30 row-write: the agreeing row changed" >&2; fail=1
+    echo "FAIL: row-write: the agreeing row changed" >&2; fail=1
 else
-    echo "ok: C30: the served window lands in the row that names the served id"
+    echo "ok: the served window lands in the row that names the served id"
 fi
 
 # A second up on an agreeing row: the note says untouched, the file stands.
@@ -357,9 +356,9 @@ launch_row fake-served
 rc=$?
 if [ "$rc" = 0 ] && grep -q "untouched" "$runC/out" \
     && cmp -s "$runC/after-first" "$runC/.pi/agent/models.json"; then
-    echo "ok: C30: a second up leaves an agreeing row untouched"
+    echo "ok: a second up leaves an agreeing row untouched"
 else
-    echo "FAIL: C30 idempotent (rc $rc): $(cat "$runC/out")" >&2; fail=1
+    echo "FAIL: row-write idempotent (rc $rc): $(cat "$runC/out")" >&2; fail=1
 fi
 
 # A served id no row names: a note, never a new row — the file is untouched.
@@ -367,18 +366,18 @@ launch_row fake-unknown
 rc=$?
 if [ "$rc" = 0 ] && grep -q "no row for 'fake-unknown'" "$runC/out" \
     && cmp -s "$runC/after-first" "$runC/.pi/agent/models.json"; then
-    echo "ok: C30: a rowless served id is a note; the file is untouched"
+    echo "ok: a rowless served id is a note; the file is untouched"
 else
-    echo "FAIL: C30 rowless (rc $rc): $(cat "$runC/out")" >&2; fail=1
+    echo "FAIL: row-write rowless (rc $rc): $(cat "$runC/out")" >&2; fail=1
 fi
 
-# --- KA1: the two mid-shutdown catch sites -------------------------------------
+# --- the two mid-shutdown catch sites ----------------------------------------------
 # A socket whose server dies between header and body raises IncompleteRead —
 # an HTTPException, not an OSError. Site 1: live_instance()'s probe; site 2:
 # the ready-wait loop's own poll. Both must skip and answer, never traceback.
 
 # Site 1 — the run-dir socket dies on its FIRST poll (live_instance's own).
-runA="$scratch/ka1a"
+runA="$scratch/site1"
 mkdir -p "$runA/bin" "$runA/kapitsa/run"
 cp "$repo/kapi-up" "$runA/bin/kapi-up"
 cp "$scratch/bin/kapitsa" "$runA/bin/kapitsa"
@@ -394,16 +393,16 @@ done
     KAPI_ARGS="$runA/args" python3 kapi-up) >"$runA/out" 2>&1
 kill $mb_a 2>/dev/null
 if grep -q "Traceback" "$runA/out"; then
-    echo "FAIL: KA1 site 1: live_instance tracebacks on a mid-body death" >&2; fail=1
+    echo "FAIL: mid-body site 1: live_instance tracebacks on a mid-body death" >&2; fail=1
 elif [ -f "$runA/args" ]; then
-    echo "ok: KA1 site 1: live_instance skips a mid-body death and starts"
+    echo "ok: mid-body site 1: live_instance skips a mid-body death and starts"
 else
-    echo "FAIL: KA1 site 1: no start recorded: $(cat "$runA/out")" >&2; fail=1
+    echo "FAIL: mid-body site 1: no start recorded: $(cat "$runA/out")" >&2; fail=1
 fi
 
 # Site 2 — the ready-wait loop. live_instance SKIPS the socket (protocol 0),
 # the fake kapitsa lingers a second, and the loop's own poll meets the death.
-runB="$scratch/ka1b"
+runB="$scratch/site2"
 mkdir -p "$runB/bin" "$runB/kapitsa/run"
 cp "$repo/kapi-up" "$runB/bin/kapi-up"
 printf '#!/bin/sh\nsleep 1\necho "$@" > "$KAPI_ARGS"\n' > "$runB/bin/kapitsa"
@@ -420,18 +419,18 @@ done
     KAPI_ARGS="$runB/args" python3 kapi-up) >"$runB/out" 2>&1
 kill $mb_b 2>/dev/null
 if grep -q "Traceback" "$runB/out"; then
-    echo "FAIL: KA1 site 2: the ready-wait loop tracebacks on a mid-body death" >&2; fail=1
+    echo "FAIL: mid-body site 2: the ready-wait loop tracebacks on a mid-body death" >&2; fail=1
 elif [ -f "$runB/args" ]; then
-    echo "ok: KA1 site 2: the ready-wait loop survives and reports the exit"
+    echo "ok: mid-body site 2: the ready-wait loop survives and reports the exit"
 else
-    echo "FAIL: KA1 site 2: no start recorded: $(cat "$runB/out")" >&2; fail=1
+    echo "FAIL: mid-body site 2: no start recorded: $(cat "$runB/out")" >&2; fail=1
 fi
 
-# R1-F1's pin: an exported KAPI_CONTEXT must not leak into ANY case — the suite
-# passes with the variable exported in the outer shell (the reviewer demonstrated
-# the old test failing spuriously this way). SU19 extends the exported trio to
-# MODEL. KAPI_SUITE_PINNED terminates the re-entry: the inner run skips the pin,
-# so the recursion is one level deep.
+# The hermeticity pin: an exported KAPI_CONTEXT must not leak into ANY case —
+# the suite passes with the variable exported in the outer shell (the reviewer
+# demonstrated the old test failing spuriously this way). MODEL joins the
+# exported trio for the contract's seam. KAPI_SUITE_PINNED terminates the
+# re-entry: the inner run skips the pin, so the recursion is one level deep.
 if [ -z "${KAPI_SUITE_PINNED:-}" ]; then
     if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k KAPI_MODEL=delta MODEL=epsilon sh "$0" >/dev/null 2>&1; then
         echo "ok: the suite is hermetic against exported KAPI_CONTEXT and KAPI_MODEL"

@@ -1,16 +1,16 @@
 #!/bin/sh
-# tests/tel-adapter.sh — the TN4 gate: kapi-tel speaks the schema.
+# tests/tel-adapter.sh — the adapter gate: kapi-tel speaks the schema.
 #
 # The adapter (tel_schema.to_common, engine="kapitsa") turns a socket /status
-# dict into the 14 common fields through the SAME map the copied TN1 validator
-# pins — value-for-value against fixtures/kapi_status_busy.json (the kapi-tel
-# fake's documented busy shape) — and render() carries the native dashboard
-# AND the common block. The ABSENT set is this row's hardest content: seven
-# fields kapitsa's surface does not carry (TTFT, prefill rate, queue depth,
-# four lifetime counters) pin as None, and the IDLE fixture (no engine block
-# at all) pins the whole spine absent but the derived cache hits. Mutations,
-# both ways: a broken mapped path, a changed fixture value, a render that
-# lost its common block, and an ABSENT filled in by the map each fail the
+# dict into the 14 common fields through the SAME map the copied schema's
+# validator pins — value-for-value against fixtures/kapi_status_busy.json (the
+# kapi-tel fake's documented busy shape) — and render() carries the native
+# dashboard AND the common block. The ABSENT set is this row's hardest
+# content: seven fields kapitsa's surface does not carry (TTFT, prefill rate,
+# queue depth, four lifetime counters) pin as None, and the IDLE fixture (no
+# engine block at all) pins the whole spine absent but the derived cache hits.
+# Mutations, both ways: a broken mapped path, a changed fixture value, a render
+# that lost its common block, and an ABSENT filled in by the map each fail the
 # pins for the right reason. No engine, no socket: the fixtures are surfaces.
 
 set -u
@@ -45,7 +45,7 @@ ts = st.tel_schema
 busy = json.loads((root / "fixtures" / "kapi_status_busy.json").read_text())
 idle = json.loads((root / "fixtures" / "kapi_status_idle.json").read_text())
 
-# The TN1 fixture's recorded values — literals on purpose: the pin is against
+# The recorded fixture's values — literals on purpose: the pin is against
 # the fixture, not against the adapter's own reading of it. The seven None
 # pins ARE the ABSENT set: the mapping says what kapitsa's surface does not
 # carry, and the pin says the adapter obeys it.
@@ -78,7 +78,7 @@ def check(name, cond):
 common = ts.to_common(busy, engine="kapitsa")
 check("the adapter emits every spine field", sorted(common) == sorted(ts.FIELD_NAMES))
 for field, expected in EXPECTED.items():
-    check(f"{field} = {expected} on the TN1 fixture", common.get(field) == expected)
+    check(f"{field} = {expected} on the busy fixture", common.get(field) == expected)
 
 # The idle fixture: weights released, no engine block — the whole spine reads
 # None except the derived cache hits, which answer 0 (no cache, no hits).
@@ -107,7 +107,7 @@ for pinned in [
 sys.exit(1 if fails else 0)
 PY
 
-echo "== the adapter + render pin against the TN1 fixtures =="
+echo "== the adapter + render pin against the recorded fixtures =="
 python3 "$scratch/check.py" "$repo" && ok "all 14 fields, the ABSENT set, and the rendered block" \
     || bad "the pins broke on the unmutated repo"
 

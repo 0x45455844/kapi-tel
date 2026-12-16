@@ -5,11 +5,11 @@
   kapi-ctl stop            POST /stop — graceful, exit 0, socket removed
   kapi-ctl up [PORT] [ARGS…]  start via the sibling kapi-up (every argument is
                            forwarded) — the tier-1 `up` of the family ctl.
-                           PORT is the R9 contract's declared port: a port that
-                           is not this box's tuned one is refused naming both
-                           (the stop door's semantics), and the declared port
-                           rides to kapi-up as --port instead of being dropped
-                           in the forwarded tail. A MODEL= in the env rides to
+                           PORT is the cold-start contract's declared port:
+                           a port that is not this box's tuned one is refused
+                           naming both (the stop door's semantics), and the
+                           declared port rides to kapi-up as --port instead
+                           of being dropped in the forwarded tail. A MODEL= in the env rides to
                            the started instance through kapi-up's env seam.
   kapi-ctl restart [PORT] [ARGS…]  stop the live instance, wait for its socket
                            to go, then kapi-up the SAME model/port/context/slots
@@ -103,7 +103,7 @@ def find_socket(explicit: str | None) -> str | None:
             status, body = request(path, "GET", "/status", timeout=1.0)
         except (OSError, http.client.HTTPException):
             # A socket mid-shutdown can die between header and body: that is
-            # IncompleteRead, an HTTPException, not an OSError (R1-F3).
+            # IncompleteRead, an HTTPException, not an OSError.
             continue
         if status == 200:
             try:
@@ -145,18 +145,18 @@ def restart(args) -> int:
 
     An instance dying at ANY point in the stop path is the documented
     "nothing live → just starts" case, never a traceback: the config read and
-    the stop POST are guarded (R1-F2), and the wait loop's poll catches the
-    mid-response death — IncompleteRead is an HTTPException, not an OSError
-    (R1-F1). kapi-up's own live_instance() check is the second guard against
+    the stop POST are guarded, and the wait loop's poll catches the
+    mid-response death — IncompleteRead is an HTTPException, not an OSError.
+    kapi-up's own live_instance() check is the second guard against
     a double start when the guard fires while the instance is still up."""
     cmd = [launcher()]
-    # SU19: the contract's declaration answers over the resumed shape. An
+    # The contract's declaration answers over the resumed shape. An
     # empty MODEL is unset (the kapi-up `or` chain's own reading).
     declared_model = os.environ.get("MODEL") or ""
     sock = find_socket(args.socket)
     if sock is None:
         print("kapi-ctl: no live instance — starting", file=sys.stderr)
-        # R1-F6: the cold path carries the declared port too — same argv the
+        # The cold path carries the declared port too — same argv the
         # warm path builds, so the door's equality is not load-bearing for it.
         if args.given_port is not None:
             cmd += ["--port", args.given_port]
@@ -188,7 +188,7 @@ def restart(args) -> int:
                 try:
                     request(sock, "GET", "/status", timeout=1.0)
                 except (OSError, http.client.HTTPException):
-                    break  # the socket is gone — or died mid-response (R1-F1)
+                    break  # the socket is gone — or died mid-response
                 time.sleep(0.5)
             else:
                 print("kapi-ctl: the instance still answers 30s after stop — "
@@ -221,14 +221,14 @@ def main() -> int:
     args.args = forwarded
     if args.command not in ("up", "restart") and forwarded:
         parser.error(f"{args.command}: unrecognized arguments: {' '.join(forwarded)}")
-    # The port on status/stop/up/restart is the R9 shape: pibar's cold-start
-    # contract passes the recorded ED port as the verb's first argument
+    # The port on status/stop/up/restart is the cold-start contract's shape:
+    # pibar passes the recorded ED port as the verb's first argument
     # (`kapi-ctl up 8013` with MODEL= in the env), the shape every twin ships.
     # This box keeps ONE instance, so an explicit port that is not the box's
     # tuned one names an engine this ctl does not manage — refused, naming
     # both, rather than stopping the resident instance under a foreign port's
-    # name (SU19 extended the door to up/restart: a declared port used to fall
-    # into the forwarded tail and be dropped by kapi-up's parse_known_args,
+    # name — and the door covers up/restart too, where a declared port used to
+    # fall into the forwarded tail and be dropped by kapi-up's parse_known_args,
     # so a misconfigured box started the tuned port under the declaration's
     # name and failed at the READY wait). The bare form falls to tune.local as
     # always; key/logs keep their per-port files and are not judged here.
@@ -276,7 +276,7 @@ def main() -> int:
         os.execvp("tail", ["tail", "-n", "50", "-f", str(log)])
 
     if args.command == "up":
-        # R1-F1: the declared port goes FIRST, the forwarded tail after —
+        # The declared port goes FIRST, the forwarded tail after —
         # kapi-up's later-occurrence rule then makes an explicit --port in the
         # tail win in BOTH verbs (restart already ordered it so); the verbs no
         # longer disagree about who outranks whom.

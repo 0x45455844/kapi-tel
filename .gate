@@ -1,7 +1,8 @@
-# kapi-tel's gate: the five suites. Fakes stand in for the engine — the
+# kapi-tel's gate: the six suites. Fakes stand in for the engine — the
 # kapi-ctl and kapi-tel-once fakes on a real Unix socket, the kapi-up one
 # recording argv on a scratch PATH — none starts, stops, or touches a
-# resident one. The two tel suites (TN1/TN4) need no engine or socket at all:
-# the recorded fixtures ARE the surfaces.
+# resident one. The two tel suites need no engine or socket at all: the
+# recorded fixtures ARE the surfaces. The tags suite reads the tree — no
+# engine, no socket, no fixtures.
 sh tests/kapi-ctl.sh && sh tests/kapi-tel-once.sh && sh tests/kapi-up.sh \
-  && sh tests/tel-schema.sh && sh tests/tel-adapter.sh
+  && sh tests/tel-schema.sh && sh tests/tel-adapter.sh && sh tests/tags.sh

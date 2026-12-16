@@ -71,7 +71,7 @@ cp "$repo/kapi-ctl" "$scratch/bin/kapi-ctl"
 cat > "$scratch/bin/kapi-up" <<'FAKE'
 #!/bin/sh
 echo "$@" > "$KAPI_UP_ARGS"
-# SU19: the contract's MODEL rides the env to the started instance — record it
+# The contract's MODEL rides the env to the started instance — record it
 # on a second line so the pins can tell the declaration from the argv.
 printf 'MODEL=%s\n' "${MODEL:-}" >> "$KAPI_UP_ARGS"
 FAKE
@@ -104,7 +104,7 @@ kill -KILL "$(cat "$scratch/pid2")" 2>/dev/null
 rm -f "$scratch/pid2"
 
 # restart with NO live instance: it starts rather than refusing.
-# KAPITSA_HOME is scoped to scratch on purpose (review R1-F1): find_socket()
+# KAPITSA_HOME is scoped to scratch on purpose: find_socket()
 # also globs the run dir, so a live socket in the box's real ~/.cache/kapitsa
 # answers and restart resumes it instead of reporting "no live instance" —
 # the check flaked 1/9 with Kapitsa resident.
@@ -115,7 +115,7 @@ grep -q "no live instance" "$scratch/restart.err" \
     && echo "ok: restart with nothing live just starts" \
     || { echo "FAIL: restart cold: $(cat "$scratch/restart.err")" >&2; fail=1; }
 
-# restart survives the instance dying MID-RESPONSE (R1-F1): the wait loop's
+# restart survives the instance dying MID-RESPONSE: the wait loop's
 # /status poll raises IncompleteRead — an HTTPException, NOT an OSError — and
 # kapi-up must still run with the resumed config. The plain fake_kapitsa.py
 # cannot produce this deterministically (a clean exit removes the socket before
@@ -136,11 +136,11 @@ grep -q -- "--model midbody-model --port 8013" "$scratch/up.args" \
 kill -KILL "$(cat "$scratch/pid3")" 2>/dev/null
 rm -f "$scratch/pid3"
 
-# --- the port door: the R9 shape pibar's cold-start contract speaks ----------
+# --- the port door: the shape pibar's cold-start contract speaks ---------------
 # pibar's exit rule calls `kapi-ctl stop <port>` — the port as the argument,
 # the shape every twin ships (pibar's stop_cold_ed). This door used to refuse
-# the argument (SU12's residual: the exit rule logged "ED stop failed" and the
-# box held both engines), so the contract's stop half was dead on arrival.
+# the argument (the exit rule logged "ED stop failed" and the box held both
+# engines), so the contract's stop half was dead on arrival.
 # Pinned both ways: the box's tuned port proceeds, a foreign port is refused
 # naming both — and the tuned port is read through the code's OWN reader, so
 # no second rule about tune.local exists here.
@@ -201,11 +201,11 @@ printf '%s' "$out" | grep -q "nothing to stop" \
     && echo "ok: stop on a free port is a no-op (the exit rule's second stop)" \
     || { echo "FAIL: free-port stop: $out" >&2; fail=1; }
 
-# --- SU19: up/restart answer the cold-start contract's own shape -------------
+# --- up/restart answer the cold-start contract's own shape ----------------------
 # `env MODEL='<model>' kapi-ctl up <port>`: the declared port used to fall into
-# the forwarded tail and be dropped by kapi-up's parse_known_args (SU12's
-# residual — a misconfigured box started the tuned port under the declaration's
-# name and failed at the READY wait). Pinned both doors: the declared port
+# the forwarded tail and be dropped by kapi-up's parse_known_args (a
+# misconfigured box started the tuned port under the declaration's name and
+# failed at the READY wait). Pinned both doors: the declared port
 # rides as --port with MODEL riding the env, and a foreign port is refused
 # naming both — the stop door's semantics — starting nothing. The scratch
 # copy's tune.local is THIS section's fixture: the tuned port is 8013 by the
@@ -219,7 +219,7 @@ grep -q -- "--port 8013" "$scratch/up.args" \
     && echo "ok: up forwards the declared port and rides MODEL (pibar's call)" \
     || { echo "FAIL: up contract: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
 
-# R1-F1's ordering pin: the declared port rides BEFORE the forwarded tail, so
+# The ordering pin: the declared port rides BEFORE the forwarded tail, so
 # an explicit --port in the tail wins by kapi-up's later-occurrence rule — the
 # same order restart builds, in both verbs.
 rm -f "$scratch/up.args"
@@ -240,14 +240,14 @@ printf '%s' "$err" | grep -q ":8013" \
 # is 35b on :8000 with context 256k and 2 slots; the contract declares super-vl
 # on :8013 — the started shape carries neither the resumed model nor the resumed
 # port, and the resumed config still fills context and slots.
-sock4="$scratch/su19.sock"
+sock4="$scratch/contract.sock"
 python3 "$here/fake_kapitsa.py" --socket "$sock4" &
 echo $! > "$scratch/pid4"
 for _ in $(seq 1 50); do
     [ -S "$sock4" ] && break
     sleep 0.1
 done
-[ -S "$sock4" ] || { echo "FAIL: fake never listened (SU19 restart)" >&2; exit 1; }
+[ -S "$sock4" ] || { echo "FAIL: fake never listened (restart contract)" >&2; exit 1; }
 
 rm -f "$scratch/up.args"
 KAPI_SOCKET="$sock4" MODEL=super-vl python3 "$scratch/bin/kapi-ctl" restart 8013 || fail=1
@@ -259,8 +259,9 @@ grep -q -- "--port 8013" "$scratch/up.args" \
     && echo "ok: restart honors the declared port and model over the resumed shape" \
     || { echo "FAIL: restart contract: $(cat "$scratch/up.args" 2>/dev/null)" >&2; fail=1; }
 
-# R1-F6's pin: the cold path carries the declared port too — the same argv the
-# warm path builds, so the door's equality is not load-bearing for a cold start.
+# The cold-path pin: the declared port rides the cold path too — the same argv
+# the warm path builds, so the door's equality is not load-bearing for a cold
+# start.
 rm -f "$scratch/up.args"
 KAPI_SOCKET="$scratch/never.sock" KAPITSA_HOME="$scratch/kapitsa-home" \
     python3 "$scratch/bin/kapi-ctl" restart 8013 2>"$scratch/cold.err" || fail=1
@@ -281,7 +282,7 @@ for _ in $(seq 1 50); do
     [ -S "$sock4" ] && break
     sleep 0.1
 done
-[ -S "$sock4" ] || { echo "FAIL: fake never listened (SU19 restart door)" >&2; exit 1; }
+[ -S "$sock4" ] || { echo "FAIL: fake never listened (restart door)" >&2; exit 1; }
 
 err=$(KAPI_SOCKET="$sock4" python3 "$scratch/bin/kapi-ctl" restart 8014 2>&1) && fail=1
 printf '%s' "$err" | grep -q ":8013" \
