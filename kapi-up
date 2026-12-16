@@ -285,7 +285,15 @@ def main() -> int:
     # the per-model window), then the box fallback (tune.local, then the
     # environment), then nothing: the engine's own default. KAPI_CONTEXT is
     # demoted to that fallback — a standing box decision, not a per-model fact.
-    table_ctx = next((ctx for alias, _label, ctx in entries if alias == model), "")
+    # The table answers under either spelling of the model: the alias itself,
+    # or the served id that ends with it — the cold-start contract declares the
+    # served id (nemotron-3.5-super-vl), not the table's alias (super-vl), and
+    # the box's deliberate window must win over the engine's default under
+    # either. A model string no alias ends names nothing and falls through —
+    # a pasted HF repo id stays a box-fallback case.
+    table_ctx = next((ctx for alias, _label, ctx in entries
+                      if ctx and (model == alias or model.endswith("-" + alias))),
+                     "")
     context = (args.context or table_ctx
                or tune.get("KAPI_CONTEXT") or os.environ.get("KAPI_CONTEXT") or "")
     cmd = ["kapitsa", "serve", "--model", model, "--port", str(port)]

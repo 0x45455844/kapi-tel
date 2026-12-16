@@ -265,6 +265,20 @@ run_kapiup MODEL=org/repo
 grep -q -- "--context 999k" "$scratch/args" \
     && echo "ok: a pasted repo id falls through to the box fallback" \
     || { echo "FAIL: repo id: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+# The served-id spelling: the cold-start contract declares the id kapitsa
+# serves the model by (nemotron-3.5-super-vl), not the table's alias — the
+# table answers when the alias is the served id's trailing name, so the box's
+# deliberate window rides the contract instead of the engine's default. An
+# alias not trailing names nothing and still falls through.
+run_kapiup MODEL=vendor-13b-alpha
+grep -q -- "--context 420k" "$scratch/args" \
+    && echo "ok: the table answers the served-id spelling (alias trailing)" \
+    || { echo "FAIL: served-id: $(cat "$scratch/args" 2>/dev/null) | $(cat "$scratch/out")" >&2; fail=1; }
+run_kapiup MODEL=vendor-alpha-13b
+grep -q -- "--context 999k" "$scratch/args" \
+    && echo "ok: an alias not trailing falls through to the box fallback" \
+    || { echo "FAIL: not-trailing: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 write_tune "__NONE__"
 rm -f "$scratch/bin/models.list"
 
