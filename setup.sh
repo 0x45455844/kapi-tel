@@ -1,6 +1,6 @@
 #!/bin/sh
 # setup.sh — install the kapi-tel scripts + the Kapitsa engine on an Apple
-# silicon Mac. Shaped after splash-tel's setup.sh: check the box, install the
+# silicon Mac: check the box, install the
 # scripts into ~/.local/bin, install the engine, print the next step.
 #
 # It does NOT download a model — the first `kapi-up` does (tens of GB, better

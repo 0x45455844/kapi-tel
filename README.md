@@ -1,11 +1,11 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 125 / 6.7 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 124 / 6.5 KB → ok. Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
-The Kapitsa toolchain for Apple silicon Macs, shaped after `splash-tel`:
-a local [Kapitsa](https://github.com/nace-ai/kapitsa) server managed by
+The Kapitsa toolchain for Apple silicon Macs: a local
+[Kapitsa](https://github.com/nace-ai/kapitsa) server managed by
 three small scripts — telemetry, control, launcher.
 
 Runs on: **Apple silicon, macOS 14+**, with the `kapitsa` engine
@@ -100,7 +100,7 @@ models.json — a served id no row names is a note, never a new row.
 | `~/Library/Logs/kapi-tel/serve-<port>.log` | server output (kapi-up starts) |
 | `~/Library/Logs/kapi-tel/serve-<port>.pid` | pid, written by `kapi-up` |
 | `~/Library/Application Support/kapi-tel/api-keys/<port>` | per-port API key (generated once by `kapi-up`, `0600`; `kapi-ctl key` reads it) |
-| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the box fallback context (under the menu's ctx column). The file wins over an export, `--port`/`--context` win over the file, `mv tune.local tune.local.off` starts without it once (the splash-tel convention) |
+| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the box fallback context (under the menu's ctx column). The file wins over an export, `--port`/`--context` win over the file, `mv tune.local tune.local.off` starts without it once |
 | `~/.cache/kapitsa/run/*.sock` | instance control sockets (Kapitsa's own) |
 | `models.list` | per-box menu (gitignored; format above) |
 
@@ -117,9 +117,8 @@ models.json — a served id no row names is a note, never a new row.
 
 ## Not yet (the M5 box picks these up)
 
-- pi `models.json` row wiring (`splash-up` keeps the row's id on what it
-  serves; kapi-up writes the served `contextWindow` into a row that already
+- pi `models.json` row wiring (kapi-up writes the served `contextWindow` into a row that already
   names the served id — but the row itself, its id and input, is
   still wired by hand)
-- `kapi-webui` / `kapi-mirror` (splash-webui's page + mirrors)
+- `kapi-webui` / `kapi-mirror` (web page + mirrors)
 - the engine-view token (`run/<instance>.token`, for `GET /engine`)

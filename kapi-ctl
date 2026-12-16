@@ -49,7 +49,7 @@ KEY_DIR = Path.home() / "Library" / "Application Support" / "kapi-tel" / "api-ke
 
 def tune_port() -> str:
     """The box's standing port: tune.local (gitignored, beside the scripts)
-    wins over $KAPI_PORT, the splash-tel convention."""
+    wins over $KAPI_PORT."""
     repo = Path(__file__).resolve().parent
     tune = repo / "tune.local"
     if tune.exists():

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kapi-tel: live telemetry for a Kapitsa server, shaped after splash-tel.
+"""kapi-tel: live telemetry for a Kapitsa server.
 
 Reads the instance's CONTROL SOCKET ($KAPITSA_HOME/run/<instance>.sock,
 protocol 1: GET /status) and renders a compact dashboard:
@@ -15,8 +15,7 @@ protocol 1: GET /status) and renders a compact dashboard:
 The render path carries BOTH views: the native dashboard above, then the
 columnar block of the common telemetry schema (tel_schema.py's spine) — the
 adapter is tel_schema.to_common, the same map the validator pins, so the two
-cannot drift (the duplication ruling: this repo carries its own copy of the
-schema — re-copy, do not merge).
+cannot drift — this repo carries its own copy of the schema.
 Kapitsa's seven ABSENTs (TTFT, prefill rate, queue depth, four lifetime
 counters) render as ? — the mapping says what is not there, and the fixture
 pins the absence.

@@ -70,7 +70,7 @@ grep -q -- "--context 128k" "$scratch/args" \
     && echo "ok: with no tune file the environment's KAPI_CONTEXT answers" \
     || { echo "FAIL: env context: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
-# The file wins over an export (the splash-tel convention KAPI_PORT already set).
+# The file wins over an export.
 write_tune "KAPI_CONTEXT=420k"
 run_kapiup KAPI_CONTEXT=128k
 grep -q -- "--context 420k" "$scratch/args" \
@@ -99,7 +99,7 @@ else
     echo "ok: a bare start leaves the context to the engine"
 fi
 
-# --- the model menu (splash-up's shape) ---------------------------------------
+# --- the model menu -------------------------------------------------
 # A box's menu beside the script: non-tty starts the FIRST entry (the box
 # default, deterministically), KAPI_MODEL overrides it, and on a real tty the
 # numbered menu answers a choice. The measured failure that motivated this:

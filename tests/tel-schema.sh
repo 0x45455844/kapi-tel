@@ -1,9 +1,9 @@
 #!/bin/sh
 # tests/tel-schema.sh — the schema gate: the common telemetry schema's validator
-# is green against the three recorded fixtures, and it FAILS when it should — a
-# broken path, a dropped mapping, and a stale ABSENT (an engine that grew the
-# metric without the schema moving) each turn the validator red. No engine, no
-# server: the fixtures are the surfaces.
+# is green against the two recorded kapitsa surfaces, and it FAILS when it
+# should — a broken path, a dropped mapping, and a stale ABSENT (the engine
+# grew the metric without the schema moving) each turn the validator red. No
+# engine, no server: the fixtures are the surfaces.
 
 set -u
 
@@ -35,25 +35,21 @@ PY
 V() { root=$repo; if [ $# -ge 1 ]; then root=$1; shift; fi; python3 "$scratch/run.py" "$repo" "$root" "$@"; }
 
 echo "== the validator is green against the recorded fixtures =="
-out=$(V 2>&1) && ok "all three engines: coverage-or-ABSENT on every field" \
+out=$(V 2>&1) && ok "kapitsa: coverage-or-ABSENT on every field" \
                || bad "validator red on the recorded fixtures: $out"
-
-echo "== splash's /metrics companion is recorded Prometheus text =="
-grep -q '^# TYPE splash_' "$repo/fixtures/splash_metrics.txt" \
-    && ok "series lines with TYPE headers present" || bad "splash_metrics.txt is not the surface"
 
 echo "== a broken mapped path turns the validator red =="
 rm -rf "$scratch/mut"; cp -R "$repo/fixtures" "$scratch/mut"
-python3 - "$scratch/mut/splash_status.json" <<'PY'
+python3 - "$scratch/mut/kapi_status_busy.json" <<'PY'
 import json, sys
 p = sys.argv[1]
 d = json.load(open(p))
-del d["metrics"]["decode_tokens_per_second"]
+del d["engine"]["memory"]["allocated_bytes"]
 json.dump(d, open(p, "w"))
 PY
-V "$scratch/mut" splash >/dev/null 2>&1 \
-    && bad "a missing metrics.decode_tokens_per_second passed" \
-    || ok "decode_tok_s with its source deleted: red"
+V "$scratch/mut" kapitsa >/dev/null 2>&1 \
+    && bad "a missing engine.memory.allocated_bytes passed" \
+    || ok "memory_current_bytes with its source deleted: red"
 
 echo "== a dropped mapping turns the validator red =="
 cat >"$scratch/drop.py" <<'PY'
@@ -62,12 +58,12 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("tel_schema", sys.argv[1] + "/tel_schema.py")
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-del mod.ENGINES["splash"]["map"]["ttft_ms"]
-sys.exit(0 if not mod.check("splash") else 1)
+del mod.ENGINES["kapitsa"]["map"]["cache_hits"]
+sys.exit(0 if not mod.check("kapitsa") else 1)
 PY
 python3 "$scratch/drop.py" "$repo" >/dev/null 2>&1 \
     && bad "a field with no mapping at all passed" \
-    || ok "ttft_ms unmapped: red"
+    || ok "cache_hits unmapped: red"
 
 echo "== a stale ABSENT turns the validator red =="
 rm -rf "$scratch/mut2"; cp -R "$repo/fixtures" "$scratch/mut2"

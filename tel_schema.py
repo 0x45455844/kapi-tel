@@ -2,28 +2,20 @@
 """tel_schema.py — the common telemetry schema and its validator.
 
 The shared spine is MINIMAL by ruling: decode tok/s, prefill tok/s, TTFT, cache
-hits/reuse, memory, queue, lifetime counts, drafts — nothing else. Each engine's
-mapping names, per field, the source path on that engine's surface, a derivation,
-or ABSENT with the reason. An engine's gap is an ABSENT entry here, never an
+hits/reuse, memory, queue, lifetime counts, drafts — nothing else. The mapping
+names, per field, the source path on the engine's surface, a derivation, or
+ABSENT with the reason. An engine's gap is an ABSENT entry here, never an
 engine-side ask: kapitsa's socket /status has no TTFT, no prefill rate, no queue
 depth and no lifetime counters (measured on the live dump in fixtures/).
 
-This file is the ORIGIN copy (splash-tel). strata-tel and kapi-tel carry their
-own copy — duplication is accepted, no shared package. When a copy in
-another repo drifts from this one, this one wins; re-copy, do not merge.
+Each engine repo carries its own independent copy of this schema and validates
+its own surface; nothing here names or opens another engine's files.
 
-Surfaces measured (fixtures/ records them):
-  splash  GET /status (primary) + GET /metrics (~130 Prometheus series,
-          recorded as the companion surface; the spine maps from /status alone)
-          — live dump of the resident engine, idle-or-busy alike: every counter
-          key is present whatever the state.
-  strata  GET /metrics JSON (serve/server.py metrics()) — live dump; TTFT is
-          recorded per request but exposed only as /metrics/prometheus
-          histograms, so on this surface it is ABSENT.
+Surface measured (fixtures/ records it):
   kapitsa control-socket GET /status, protocol 1 — a live idle dump
           (kapi_status_idle.json: weights released, no engine block) plus the
-          loaded shape from kapi-tel's tests/fake_kapitsa.py STATUS, documented
-          from docs/control-socket.md and read by kapi-tel against real engines.
+          loaded shape from tests/fake_kapitsa.py STATUS, documented
+          from docs/control-socket.md and read against real engines.
 
 Validator: every field of every engine resolves on the engine's primary fixture
 to a number, or is declared ABSENT — and an ABSENT stays honest: the near-keys
@@ -33,7 +25,7 @@ Run: python3 tel_schema.py            (report + exit 0/1; gate: tests/tel-schema
 
 to_common() is the adapter — it applies an engine's map to a LIVE surface
 dict with the same specs the validator resolves, so the read path cannot drift
-from the schema. splash-tel renders native AND common through it.
+from the schema. kapi-tel renders native AND common through it.
 """
 
 from __future__ import annotations
@@ -47,7 +39,7 @@ HERE = Path(__file__).resolve().parent
 # The spine: (name, unit, meaning). A field joins only if at least one engine
 # serves it, or its absence is itself a measured fact worth pinning.
 FIELDS = [
-    ("decode_tok_s", "tok/s", "decode throughput now — aggregate (splash, strata) or the in-flight request (kapitsa)"),
+    ("decode_tok_s", "tok/s", "decode throughput now — the in-flight request's rate (no aggregate on the socket)"),
     ("prefill_tok_s", "tok/s", "prefill throughput now"),
     ("ttft_ms", "ms", "time to first token, p50 of the window the engine keeps"),
     ("cache_hits", "count", "prefix-cache hits, lifetime"),
@@ -105,56 +97,6 @@ def _accepted_drafts(fixture):
 
 
 ENGINES = {
-    "splash": {
-        "surface": "GET /status",
-        "primary": "fixtures/splash_status.json",
-        "also": ["fixtures/splash_metrics.txt"],
-        "recorded": "live dump of the resident engine (both surfaces)",
-        "map": {
-            "decode_tok_s": {"path": "metrics.decode_tokens_per_second"},
-            "prefill_tok_s": {"path": "metrics.prefill_tokens_per_second"},
-            "ttft_ms": {"path": "metrics.ttft_ms.p50"},
-            "cache_hits": {"path": "cache.hits"},
-            "cache_reused_tokens": {"path": "cache.reused_tokens"},
-            "memory_current_bytes": {"path": "memory_actual.current_bytes"},
-            "memory_limit_bytes": {"path": "memory_governor.limit_bytes"},
-            "queue_waiting": {"path": "scheduler.queued"},
-            "requests_submitted": {"path": "requests.submitted"},
-            "requests_completed": {"path": "requests.completed"},
-            "requests_failed": {"path": "requests.failed"},
-            "decode_tokens_total": {"path": "metrics.decode_output_tokens"},
-            "drafted_tokens": {"path": "metrics.drafted_tokens"},
-            "accepted_draft_tokens": {"path": "metrics.accepted_draft_tokens"},
-        },
-    },
-    "strata": {
-        "surface": "GET /metrics (JSON)",
-        "primary": "fixtures/strata_metrics.json",
-        "also": [],
-        "recorded": "live dump; TTFT exists only as /metrics/prometheus histograms",
-        "map": {
-            # live.* values are null outside their state (tok_s only while
-            # generating) — the key IS the source; null is "no value now".
-            "decode_tok_s": {"path": "live.tok_s"},
-            "prefill_tok_s": {"path": "live.prefill_tok_s_mean"},
-            "ttft_ms": {"absent": "recorded per request, but exposed only as "
-                                  "/metrics/prometheus histograms — not on the /metrics JSON spine",
-                        "near": ["ttft", "first_token"]},
-            "cache_hits": {"path": "conversation_cache.requests_reused"},
-            "cache_reused_tokens": {"path": "conversation_cache.reused_tokens"},
-            "memory_current_bytes": {"path": "hardware.gpu_mem_used"},
-            "memory_limit_bytes": {"path": "hardware.gpu_mem_total"},
-            "queue_waiting": {"path": "live.queued"},
-            "requests_submitted": {"absent": "no submitted counter; totals.requests counts completions",
-                                   "near": ["submitted"]},
-            "requests_completed": {"path": "totals.requests"},
-            "requests_failed": {"absent": "no failure counter on the surface",
-                                "near": ["failed"]},
-            "decode_tokens_total": {"path": "totals.output_tokens"},
-            "drafted_tokens": {"path": "totals.drafts_offered"},
-            "accepted_draft_tokens": {"path": "totals.drafts_accepted"},
-        },
-    },
     "kapitsa": {
         "surface": "control-socket GET /status (protocol 1)",
         "primary": "fixtures/kapi_status_busy.json",
@@ -254,14 +196,14 @@ def check(engine: str, root: Path = HERE) -> list[str]:
     return findings
 
 
-def to_common(surface: dict, engine: str = "splash") -> dict:
+def to_common(surface: dict, engine: str = "kapitsa") -> dict:
     """The adapter: an engine's live surface dict -> the common spine.
 
     Every field of the spine is a key; the value is the map's resolution on
-    the surface, or None — "no value now": a key absent at this instant
-    (strata's live.* nulls between generations), a derivation without input
-    (kapitsa's in-flight rate when idle), or a field declared ABSENT. The
-    reason an ABSENT is absent rides the map, not the output.
+    the surface, or None — "no value now": a key absent at this instant, a
+    derivation without input (the in-flight rate when idle), or a field
+    declared ABSENT. The reason an ABSENT is absent rides the map, not the
+    output.
     """
     config = ENGINES[engine]
     common = {}
