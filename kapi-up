@@ -6,17 +6,21 @@
                               [1] the default, or paste an HF repo id
                               (org/repo). No tty: the first menu entry, else `35b`
   kapi-up --model super-vl    start that catalog model (wins over the menu)
-  KAPI_MODEL=super-vl kapi-up the same, from the environment
+  KAPI_MODEL=super-vl kapi-up the same, from the environment — and an
+                              exported MODEL/KAPI_MODEL wins over --model:
+                              the env knob is this run's strongest ask
   MODEL=super-vl kapi-up      the same from the contract's env — pibar's
                               cold-start contract (`kapi-ctl up <port>` with
                               MODEL= set): the declaration answers over
                               KAPI_MODEL
   kapi-up --port 8100 --context 128k --slots 2
-  KAPI_CONTEXT=420k kapi-up   context precedence: --context, then the
+  KAPI_CONTEXT=420k kapi-up   context precedence: the environment's
+                              KAPI_CONTEXT (the strongest ask — env beats
+                              even the typed flag), then --context, then the
                               answering models.list entry's ctx column (the
-                              box's own table), then tune.local's KAPI_CONTEXT,
-                              else the environment — nothing answering leaves
-                              the window to the engine's own default
+                              box's own table), then tune.local's
+                              KAPI_CONTEXT — nothing answering leaves the
+                              window to the engine's own default
   kapi-up --private           127.0.0.1 only (kapitsa's default binds 0.0.0.0)
   kapi-up --wait 900          first start downloads gigabytes; wait longer
 
@@ -61,9 +65,9 @@ DEFAULT_MODEL = "35b"
 
 def tune_values(repo: Path) -> dict:
     """tune.local (gitignored, beside the scripts): one NAME=value per line —
-    the box's standing decisions. The file wins
-    over an export (a standing decision outranks one shell's); --port on the
-    command line wins over the file; `mv tune.local tune.local.off` starts
+    the box's standing decisions. A non-empty export wins
+    over the file (this run's ask outranks a standing decision); --port on the
+    command line wins over both; `mv tune.local tune.local.off` starts
     without it once."""
     values = {}
     tune = repo / "tune.local"
@@ -252,9 +256,9 @@ def write_served_window(port: int, served_id: str, context_tokens: int) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start a Kapitsa server in the background.")
     parser.add_argument("--model", default=None,
-                        help="catalog alias (unset: the models.list menu on a terminal, else its first entry, else 35b)")
+                        help="catalog alias (an exported MODEL/KAPI_MODEL wins over this; unset: the models.list menu on a terminal, else its first entry, else 35b)")
     parser.add_argument("--port", type=int, default=None,
-                        help="listen port (default: tune.local, else $KAPI_PORT, else 8000)")
+                        help="listen port ($KAPI_PORT wins over this; else tune.local, else 8000)")
     parser.add_argument("--context", default=None, help="e.g. 128k, 1m, max")
     parser.add_argument("--slots", type=int, default=None)
     parser.add_argument("--mem-budget", default=None, help="GB of GPU memory")
@@ -267,23 +271,23 @@ def main() -> int:
 
     repo = Path(__file__).resolve().parent
     tune = tune_values(repo)
-    port = args.port or int(tune.get("KAPI_PORT") or os.environ.get("KAPI_PORT") or 8000)
-    # Precedence: --model wins, then MODEL (the cold-start contract's
-    # declaration), then KAPI_MODEL, then — on a terminal — the menu
+    port = int(os.environ.get("KAPI_PORT") or args.port or tune.get("KAPI_PORT") or 8000)
+    # Precedence: MODEL (the cold-start contract's declaration), then
+    # KAPI_MODEL, then --model, then — on a terminal — the menu
     # from this box's models.list; no tty (a script, an agent, CI) takes the box
     # default deterministically: the first menu entry, else the stock default.
     # Never a silent surprise download of the stock model.
     entries = menu_entries(repo)
     box_default = entries[0][0] if entries else DEFAULT_MODEL
-    model = (args.model or os.environ.get("MODEL")
-             or os.environ.get("KAPI_MODEL") or "")
+    model = (os.environ.get("MODEL") or os.environ.get("KAPI_MODEL")
+             or args.model or "")
     if not model:
         model = pick_model(entries, box_default) if sys.stdin.isatty() else box_default
-    # The precedence: the explicit --context, then the box's OWN table (the
-    # ctx column of the answering entry — the engine's declaration file owns
-    # the per-model window), then the box fallback (tune.local, then the
-    # environment), then nothing: the engine's own default. KAPI_CONTEXT is
-    # demoted to that fallback — a standing box decision, not a per-model fact.
+    # The precedence: the environment's KAPI_CONTEXT — the strongest ask,
+    # env beats even the typed flag (dykzei's ladder) — then --context, then
+    # the box's OWN table (the ctx column of the answering entry — the
+    # engine's declaration file owns the per-model window), then the file
+    # fallback (tune.local), then nothing: the engine's own default.
     # The table answers under either spelling of the model: the alias itself,
     # or the served id that ends with it — the cold-start contract declares the
     # served id (nemotron-3.5-super-vl), not the table's alias (super-vl), and
@@ -293,8 +297,8 @@ def main() -> int:
     table_ctx = next((ctx for alias, _label, ctx in entries
                       if ctx and (model == alias or model.endswith("-" + alias))),
                      "")
-    context = (args.context or table_ctx
-               or tune.get("KAPI_CONTEXT") or os.environ.get("KAPI_CONTEXT") or "")
+    context = (os.environ.get("KAPI_CONTEXT") or args.context
+               or table_ctx or tune.get("KAPI_CONTEXT") or "")
     cmd = ["kapitsa", "serve", "--model", model, "--port", str(port)]
     if not args.no_key:
         cmd += ["--api-key", ensure_api_key(port)]

@@ -62,22 +62,21 @@ grep -q -- "--context 420k" "$scratch/args" \
     && echo "ok: kapi-up passes tune.local's KAPI_CONTEXT" \
     || { echo "FAIL: tune context: $(cat "$scratch/args" 2>/dev/null) | $(cat "$scratch/out")" >&2; fail=1; }
 
-# No file: the environment answers (a standing decision outranks one shell's,
-# but an exported value is still a value).
+# No file: the environment answers.
 write_tune "__NONE__"
 run_kapiup KAPI_CONTEXT=128k
 grep -q -- "--context 128k" "$scratch/args" \
     && echo "ok: with no tune file the environment's KAPI_CONTEXT answers" \
     || { echo "FAIL: env context: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
-# The file wins over an export.
+# An export wins over the file: the env knob is this run's strongest ask.
 write_tune "KAPI_CONTEXT=420k"
 run_kapiup KAPI_CONTEXT=128k
-grep -q -- "--context 420k" "$scratch/args" \
-    && echo "ok: tune.local wins over an export" \
-    || { echo "FAIL: file-over-env: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+grep -q -- "--context 128k" "$scratch/args" \
+    && echo "ok: an export wins over tune.local" \
+    || { echo "FAIL: env-over-file: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
-# The command line wins over both — and exactly once (no duplicated flag).
+# The command line wins over the file — and exactly once (no duplicated flag).
 write_tune "KAPI_CONTEXT=420k"
 # (the CLI case needs the flag on kapi-up itself, not on env)
 (cd "$scratch/bin" \
@@ -88,6 +87,18 @@ write_tune "KAPI_CONTEXT=420k"
 grep -q -- "--context 128k" "$scratch/args" && ! grep -q -- "420k" "$scratch/args" \
     && echo "ok: --context on the command line wins, once" \
     || { echo "FAIL: cli wins: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+# The environment beats even the typed flag (dykzei's ladder: the env knob
+# sits above the engine flag).
+write_tune "__NONE__"
+(cd "$scratch/bin" \
+    && env -u KAPI_MODEL -u MODEL HOME="$scratch" \
+           KAPITSA_HOME="$scratch/kapitsa" KAPI_CONTEXT=256k \
+           PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" \
+           python3 kapi-up --context 128k) >"$scratch/out" 2>&1
+grep -q -- "--context 256k" "$scratch/args" && ! grep -q -- "128k" "$scratch/args" \
+    && echo "ok: KAPI_CONTEXT wins over --context" \
+    || { echo "FAIL: env vs cli: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
 # Nothing standing, nothing exported: no --context at all (the engine's own
 # default — the model's limit where memory holds it — stays the engine's call).
@@ -132,18 +143,18 @@ grep -q -- "--model super-vl" "$scratch/args" \
     && echo "ok: MODEL answers over KAPI_MODEL when both are set" \
     || { echo "FAIL: MODEL vs KAPI_MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
-# The command line still wins over the declaration — the flag is a hand on the
-# wheel the contract does not have.
+# The environment beats even the typed flag (dykzei's ladder): the exported
+# declaration is the strongest ask, the flag answers beneath it.
 rm -f "$scratch/args"
 (cd "$scratch/bin" \
     && env -u KAPI_CONTEXT -u KAPI_MODEL HOME="$scratch" \
            KAPITSA_HOME="$scratch/kapitsa" \
            PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" MODEL=super-vl \
            python3 kapi-up --model cli-wins) >"$scratch/out" 2>&1
-grep -q -- "--model cli-wins" "$scratch/args" \
-    && ! grep -q -- "super-vl" "$scratch/args" \
-    && echo "ok: --model on the command line wins over MODEL" \
-    || { echo "FAIL: cli vs MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+grep -q -- "--model super-vl" "$scratch/args" \
+    && ! grep -q -- "cli-wins" "$scratch/args" \
+    && echo "ok: MODEL wins over --model (env is the strongest ask)" \
+    || { echo "FAIL: env vs --model: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
 # The tty path needs a real tty: a pty driver allocates one, feeds the choice,
 # and lets the fake kapitsa record what kapi-up passes. kapi-up's output (menu
@@ -226,8 +237,8 @@ rm -f "$scratch/bin/models.list"
 
 # --- the ctx column ---------------------------------------------------------------
 # The menu's third column is the box's context table: it answers for the model
-# that answers the table, under --context and over the box fallback
-# (tune.local / environment). The recording fake above dies, so the assertion
+# that answers the table, under the environment and --context, over the file
+# fallback (tune.local). The recording fake above dies, so the assertion
 # is the recorded argv again.
 printf 'alpha | the first | 420k\nbeta | the second\n' > "$scratch/bin/models.list"
 
@@ -248,7 +259,13 @@ grep -q -- "--context 128k" "$scratch/args" && ! grep -q -- "420k" "$scratch/arg
     && echo "ok: --context wins over the table" \
     || { echo "FAIL: cli vs table: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
-# The table wins over the box fallback (KAPI_CONTEXT demoted beneath it).
+# The environment outranks the table too.
+run_kapiup KAPI_CONTEXT=128k
+grep -q -- "--context 128k" "$scratch/args" && ! grep -q -- "420k" "$scratch/args" \
+    && echo "ok: KAPI_CONTEXT wins over the ctx column" \
+    || { echo "FAIL: env vs table: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
+
+# The table wins over the file fallback.
 write_tune "KAPI_CONTEXT=999k"
 run_kapiup
 grep -q -- "--context 420k" "$scratch/args" \

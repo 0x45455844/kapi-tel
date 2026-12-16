@@ -48,16 +48,19 @@ KEY_DIR = Path.home() / "Library" / "Application Support" / "kapi-tel" / "api-ke
 
 
 def tune_port() -> str:
-    """The box's standing port: tune.local (gitignored, beside the scripts)
-    wins over $KAPI_PORT."""
+    """The box's standing port: a non-empty $KAPI_PORT (this run's ask)
+    wins over tune.local, which fills in when nothing was exported."""
     repo = Path(__file__).resolve().parent
+    env = os.environ.get("KAPI_PORT", "")
+    if env:
+        return env
     tune = repo / "tune.local"
     if tune.exists():
         for raw in tune.read_text().splitlines():
             entry = raw.split("#", 1)[0].strip()
             if entry.startswith("KAPI_PORT="):
                 return entry.partition("=")[2].strip()
-    return os.environ.get("KAPI_PORT", "8000")
+    return "8000"
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):

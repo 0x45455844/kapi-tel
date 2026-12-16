@@ -87,8 +87,10 @@ Kapitsa's catalog names (`35b`, `27b`, `bolt`, `super-vl`, `flash-next`,
 …), not HF ids; `kapitsa doctor` prints what fits this Mac. The optional
 `ctx` column is the box's context table: the window the model is
 served at, in the engine's dialect (`420k`, `1m`, `max`). Precedence:
-`--context` wins, then the answering entry's ctx, then tune.local's
-`KAPI_CONTEXT`, then the environment — nothing answering leaves it to the
+the exported `KAPI_CONTEXT` wins (the env knob is this run's strongest
+ask — it beats even the typed flag), then `--context`, then the
+answering entry's ctx, then tune.local's
+`KAPI_CONTEXT` — nothing answering leaves it to the
 engine. When an instance comes up ready, kapi-up writes the SERVED window
 (`/status`'s `context_length`) into the served id's `contextWindow` in pi's
 models.json — a served id no row names is a note, never a new row.
@@ -100,7 +102,7 @@ models.json — a served id no row names is a note, never a new row.
 | `~/Library/Logs/kapi-tel/serve-<port>.log` | server output (kapi-up starts) |
 | `~/Library/Logs/kapi-tel/serve-<port>.pid` | pid, written by `kapi-up` |
 | `~/Library/Application Support/kapi-tel/api-keys/<port>` | per-port API key (generated once by `kapi-up`, `0600`; `kapi-ctl key` reads it) |
-| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the box fallback context (under the menu's ctx column). The file wins over an export, `--port`/`--context` win over the file, `mv tune.local tune.local.off` starts without it once |
+| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the box fallback context (under the menu's ctx column). A non-empty export wins over the file — and over `--port`/`--context` too (env is the strongest ask); the file fills in what nothing asked; `mv tune.local tune.local.off` starts without it once |
 | `~/.cache/kapitsa/run/*.sock` | instance control sockets (Kapitsa's own) |
 | `models.list` | per-box menu (gitignored; format above) |
 
