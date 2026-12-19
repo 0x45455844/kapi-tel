@@ -547,12 +547,14 @@ fi
 # suite passes with the variables exported in the outer shell (the reviewer
 # demonstrated the old test failing spuriously this way). The pin names every
 # seam the suite strips: the contract trio, the four engine knobs, and the NI_
-# names the cases use. KAPI_SUITE_PINNED terminates the re-entry: the inner
-# run skips the pin, so the recursion is one level deep.
+# names the cases use. A pin value must differ from every tune-file value the
+# suite writes: an NI knob has no CLI flag, so only its cases discriminate — a
+# collision would mask a dropped -u. KAPI_SUITE_PINNED terminates the re-entry:
+# the inner run skips the pin, so the recursion is one level deep.
 if [ -z "${KAPI_SUITE_PINNED:-}" ]; then
     if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k KAPI_MODEL=delta MODEL=epsilon \
        KAPI_DISK_CACHE=8G KAPI_PREFILL_CHUNK=4096 KAPI_IDLE_UNLOAD=auto KAPI_TIMING=ttft \
-       NI_HISTORY_WAIT_MS=9000 NI_ANE=1 sh "$0" >/dev/null 2>&1; then
+       NI_HISTORY_WAIT_MS=9001 NI_ANE=1 sh "$0" >/dev/null 2>&1; then
         echo "ok: the suite is hermetic against exported KAPI_CONTEXT, KAPI_MODEL, MODEL, the knob and NI_* seams"
     else
         echo "FAIL: exported seams broke the suite" >&2; fail=1
