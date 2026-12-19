@@ -1,6 +1,6 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
-     the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 126 / 6.9 KB → ok (cap still proposed).
+     the whole outward interface of the scripts beside it. CAP — dykzei's
+     (confirmed, unchanged). At 127 / 6.9 KB → ok.
      Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
