@@ -23,6 +23,19 @@
                               window to the engine's own default
   kapi-up --private           127.0.0.1 only (kapitsa's default binds 0.0.0.0)
   kapi-up --wait 900          first start downloads gigabytes; wait longer
+  kapi-up --disk-cache 16G --prefill-chunk 4096
+                              engine knobs on the same ladder: an exported
+                              KAPI_DISK_CACHE / KAPI_PREFILL_CHUNK /
+                              KAPI_IDLE_UNLOAD / KAPI_TIMING wins over the
+                              flag, which wins over tune.local; nothing
+                              answering leaves it to the engine. --disk-cache
+                              is the SSD prefix cache — Nemotron-H has no disk
+                              format yet (the engine says so at start); the
+                              others shape prefill speed and whether an idle
+                              server keeps what its slots hold
+  NI_HISTORY_WAIT_MS=8000     tune.local's NI_* lines ride to the engine as
+  kapi-up                     environment — kapitsa's own tuning switches
+                              (docs/usage.md); an exported NI_* wins over the file
 
 Logs and pid: ~/Library/Logs/kapi-tel/serve-<port>.{log,pid}. Waits for the
 instance's control socket to report state `ready` (or `released`, which also
@@ -263,6 +276,14 @@ def main() -> int:
     parser.add_argument("--context", default=None, help="e.g. 128k, 1m, max")
     parser.add_argument("--slots", type=int, default=None)
     parser.add_argument("--mem-budget", default=None, help="GB of GPU memory")
+    parser.add_argument("--disk-cache", default=None,
+                        help="SSD prefix cache: auto, 0, or a size (16G) — $KAPI_DISK_CACHE wins over this, then tune.local")
+    parser.add_argument("--prefill-chunk", default=None,
+                        help="prompt tokens per prefill pass — $KAPI_PREFILL_CHUNK wins over this, then tune.local")
+    parser.add_argument("--idle-unload", default=None,
+                        help="release the model after MIN minutes idle: a number, auto, or 0 — $KAPI_IDLE_UNLOAD wins over this, then tune.local")
+    parser.add_argument("--timing", default=None,
+                        help="ttft, prefill, or both — $KAPI_TIMING wins over this, then tune.local")
     parser.add_argument("--private", action="store_true", help="127.0.0.1 only")
     parser.add_argument("--wait", type=float, default=600, help="seconds to wait for ready")
     parser.add_argument("--foreground", action="store_true", help="exec kapitsa serve instead")
@@ -300,6 +321,12 @@ def main() -> int:
                      "")
     context = (os.environ.get("KAPI_CONTEXT") or args.context
                or table_ctx or tune.get("KAPI_CONTEXT") or "")
+    # The engine-knob ladder, one seam per knob: the environment's export (the
+    # strongest ask — env beats even the typed flag), then the flag, then
+    # tune.local's standing value; nothing answering leaves it to the engine.
+    def knob(env_name: str, flag: str | None) -> str:
+        return os.environ.get(env_name) or flag or tune.get(env_name) or ""
+
     cmd = ["kapitsa", "serve", "--model", model, "--port", str(port)]
     if not args.no_key:
         cmd += ["--api-key", ensure_api_key(port)]
@@ -309,8 +336,24 @@ def main() -> int:
         cmd += ["--slots", str(args.slots)]
     if args.mem_budget:
         cmd += ["--mem-budget", args.mem_budget]
+    for env_name, flag in (("KAPI_DISK_CACHE", args.disk_cache),
+                           ("KAPI_PREFILL_CHUNK", args.prefill_chunk),
+                           ("KAPI_IDLE_UNLOAD", args.idle_unload),
+                           ("KAPI_TIMING", args.timing)):
+        value = knob(env_name, flag)
+        if value:
+            cmd += ["--" + env_name.removeprefix("KAPI_").lower().replace("_", "-"), value]
     if args.private:
         cmd += ["--private"]
+
+    # tune.local's NI_* lines are kapitsa's own tuning switches (docs/usage.md):
+    # they ride to the serve process as environment. An exported NI_* in this
+    # shell wins over the file — the env ladder — and a KAPI_* line never becomes
+    # an environment var: those are kapi-up's knobs, translated to flags above.
+    engine_env = {name: value for name, value in tune.items()
+                  if name.startswith("NI_") and name not in os.environ}
+    if engine_env:
+        os.environ.update(engine_env)
 
     existing = live_instance()
     if existing and not args.foreground:
@@ -320,7 +363,7 @@ def main() -> int:
         return 1
 
     if args.foreground:
-        os.execvp(cmd[0], cmd)
+        os.execvp(cmd[0], cmd)  # the NI_* seam already rode into os.environ
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log_path = LOG_DIR / f"serve-{port}.log"

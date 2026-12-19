@@ -1,6 +1,7 @@
 <!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
      the whole outward interface of the scripts beside it. PROPOSED CAP —
-     dykzei's to confirm or raise. At 124 / 6.5 KB → ok. Check: ~/.pi/scripts/doc-budget -->
+     dykzei's to confirm or raise. At 126 / 6.9 KB → ok (cap still proposed).
+     Check: ~/.pi/scripts/doc-budget -->
 
 # kapi-tel
 
@@ -102,7 +103,7 @@ models.json — a served id no row names is a note, never a new row.
 | `~/Library/Logs/kapi-tel/serve-<port>.log` | server output (kapi-up starts) |
 | `~/Library/Logs/kapi-tel/serve-<port>.pid` | pid, written by `kapi-up` |
 | `~/Library/Application Support/kapi-tel/api-keys/<port>` | per-port API key (generated once by `kapi-up`, `0600`; `kapi-ctl key` reads it) |
-| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the box fallback context (under the menu's ctx column). A non-empty export wins over the file — and over `--port`/`--context` too (env is the strongest ask); the file fills in what nothing asked; `mv tune.local tune.local.off` starts without it once |
+| `tune.local` *(a file, not a var)* | per-box standing decisions (gitignored): `NAME=value` lines; `KAPI_PORT` sets the default port, `KAPI_CONTEXT` the box fallback context (under the menu's ctx column), `KAPI_DISK_CACHE`/`KAPI_PREFILL_CHUNK`/`KAPI_IDLE_UNLOAD`/`KAPI_TIMING` engine knobs on the same ladder as `--context`, `NI_*` lines the engine's environment (kapitsa's tuning switches; an export wins). A non-empty export wins over the file — and over `--port`/`--context` too (env is the strongest ask); the file fills in what nothing asked; `mv tune.local tune.local.off` starts without it once |
 | `~/.cache/kapitsa/run/*.sock` | instance control sockets (Kapitsa's own) |
 | `models.list` | per-box menu (gitignored; format above) |
 

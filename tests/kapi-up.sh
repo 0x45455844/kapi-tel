@@ -25,6 +25,7 @@ cp "$repo/kapi-up" "$scratch/bin/kapi-up"
 cat > "$scratch/bin/kapitsa" <<'FAKE'
 #!/bin/sh
 echo "$@" > "$KAPI_ARGS"
+env > "${KAPI_ENV:-/dev/null}"
 exit 0
 FAKE
 chmod +x "$scratch/bin/kapitsa"
@@ -40,18 +41,21 @@ write_tune() {
     fi
 }
 
-# run_kapiup [extra env assignments...] — the recorded argv lands in $scratch/args.
-# env -u first: the suite is hermetic whatever the outer shell exports — the
-# standing seams (an exported KAPI_CONTEXT made the bare-start case fail
-# spuriously; an exported KAPI_MODEL made three menu cases fail; the
-# contract's MODEL would answer over the box default in every bare case). A
-# later NAME=value assignment in the same env call still wins over the -u.
+# run_kapiup [extra env assignments...] — the recorded argv lands in $scratch/args,
+# the engine environment in $scratch/env. env -u first: the suite is hermetic
+# whatever the outer shell exports — the standing seams (an exported KAPI_CONTEXT
+# made the bare-start case fail spuriously; an exported KAPI_MODEL made three
+# menu cases fail; the contract's MODEL would answer over the box default in
+# every bare case), plus the engine-knob seams below. A later NAME=value
+# assignment in the same env call still wins over the -u.
 run_kapiup() {
-    rm -f "$scratch/args"
+    rm -f "$scratch/args" "$scratch/env"
     (cd "$scratch/bin" \
-        && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL HOME="$scratch" \
+        && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL \
+               -u KAPI_DISK_CACHE -u KAPI_PREFILL_CHUNK -u KAPI_IDLE_UNLOAD -u KAPI_TIMING \
+               -u NI_HISTORY_WAIT_MS -u NI_ANE HOME="$scratch" \
                KAPITSA_HOME="$scratch/kapitsa" \
-               PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" "$@" \
+               PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" KAPI_ENV="$scratch/env" "$@" \
                python3 kapi-up) >"$scratch/out" 2>&1
 }
 
@@ -298,6 +302,78 @@ grep -q -- "--context 999k" "$scratch/args" \
     || { echo "FAIL: not-trailing: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 write_tune "__NONE__"
 rm -f "$scratch/bin/models.list"
+
+# --- the engine knobs ---------------------------------------------------------
+# The TTFT seams: engine flags on the env > flag > tune.local ladder, and
+# tune.local's NI_* lines riding to the engine as environment (an exported
+# NI_* wins over the file — the env ladder). The recording fake dumps its
+# environment to $KAPI_ENV beside argv.
+
+# The typed flags ride through.
+write_tune "__NONE__"
+(cd "$scratch/bin" \
+    && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL \
+           -u KAPI_DISK_CACHE -u KAPI_PREFILL_CHUNK -u KAPI_IDLE_UNLOAD -u KAPI_TIMING \
+           -u NI_HISTORY_WAIT_MS -u NI_ANE HOME="$scratch" \
+           KAPITSA_HOME="$scratch/kapitsa" \
+           PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" KAPI_ENV="$scratch/env" \
+           python3 kapi-up --disk-cache 16G --prefill-chunk 4096 --idle-unload 0 --timing prefill) >"$scratch/out" 2>&1
+grep -q -- "--disk-cache 16G" "$scratch/args" && grep -q -- "--prefill-chunk 4096" "$scratch/args" \
+    && grep -q -- "--idle-unload 0" "$scratch/args" && grep -q -- "--timing prefill" "$scratch/args" \
+    && echo "ok: the engine knobs ride the command line" \
+    || { echo "FAIL: knob flags: $(cat "$scratch/args" 2>/dev/null) | $(cat "$scratch/out")" >&2; fail=1; }
+
+# tune.local stands in for them.
+write_tune "KAPI_DISK_CACHE=8G
+KAPI_PREFILL_CHUNK=2048
+KAPI_IDLE_UNLOAD=auto
+KAPI_TIMING=ttft"
+run_kapiup
+grep -q -- "--disk-cache 8G" "$scratch/args" && grep -q -- "--prefill-chunk 2048" "$scratch/args" \
+    && grep -q -- "--idle-unload auto" "$scratch/args" && grep -q -- "--timing ttft" "$scratch/args" \
+    && echo "ok: tune.local's KAPI_* knobs stand in for the flags" \
+    || { echo "FAIL: tune knobs: $(cat "$scratch/args" 2>/dev/null) | $(cat "$scratch/out")" >&2; fail=1; }
+
+# The environment beats flag and file — and a KAPI_* line never becomes an
+# environment var: it is kapi-up's knob, translated to a flag.
+write_tune "KAPI_DISK_CACHE=8G"
+(cd "$scratch/bin" \
+    && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL \
+           -u KAPI_PREFILL_CHUNK -u KAPI_IDLE_UNLOAD -u KAPI_TIMING \
+           -u NI_HISTORY_WAIT_MS -u NI_ANE HOME="$scratch" \
+           KAPITSA_HOME="$scratch/kapitsa" \
+           PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" KAPI_ENV="$scratch/env" \
+           KAPI_DISK_CACHE=4G python3 kapi-up --disk-cache 2G) >"$scratch/out" 2>&1
+grep -q -- "--disk-cache 4G" "$scratch/args" && ! grep -q -E -- "--disk-cache (8G|2G)" "$scratch/args" \
+    && ! grep -q "^KAPI_DISK_CACHE=8G$" "$scratch/env" \
+    && echo "ok: KAPI_DISK_CACHE env wins over flag and file; a tune KAPI_* line never becomes an env var" \
+    || { echo "FAIL: env vs file vs flag: $(cat "$scratch/args" 2>/dev/null) | $(grep KAPI "$scratch/env" 2>/dev/null)" >&2; fail=1; }
+
+# tune.local's NI_* lines ride to the engine's environment.
+write_tune "NI_HISTORY_WAIT_MS=9000
+NI_ANE=0"
+run_kapiup
+grep -q "^NI_HISTORY_WAIT_MS=9000$" "$scratch/env" && grep -q "^NI_ANE=0$" "$scratch/env" \
+    && echo "ok: tune.local's NI_* lines reach the engine environment" \
+    || { echo "FAIL: NI tune: $(grep NI_ "$scratch/env" 2>/dev/null) | $(cat "$scratch/out")" >&2; fail=1; }
+
+# An exported NI_* wins over the file — the env ladder.
+write_tune "NI_HISTORY_WAIT_MS=9000"
+run_kapiup NI_HISTORY_WAIT_MS=100
+grep -q "^NI_HISTORY_WAIT_MS=100$" "$scratch/env" && ! grep -q "^NI_HISTORY_WAIT_MS=9000$" "$scratch/env" \
+    && echo "ok: an exported NI_* wins over tune.local" \
+    || { echo "FAIL: NI env-over-file: $(grep NI_HISTORY "$scratch/env" 2>/dev/null)" >&2; fail=1; }
+
+# A tune.local line that is neither NI_* nor a kapi-up knob never becomes an
+# environment var.
+write_tune "SOMETHING_ELSE=1"
+run_kapiup
+if grep -q "^SOMETHING_ELSE=1$" "$scratch/env"; then
+    echo "FAIL: a non-NI tune line leaked into the engine env" >&2; fail=1
+else
+    echo "ok: a non-NI tune.local line does not ride to the engine"
+fi
+write_tune "__NONE__"
 
 # --- the row-write -----------------------------------------------------------------
 # The ctx column is what kapi-up PASSES; the row-write is what it LANDS: the
