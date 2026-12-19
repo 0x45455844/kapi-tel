@@ -53,7 +53,7 @@ run_kapiup() {
     (cd "$scratch/bin" \
         && env -u KAPI_CONTEXT -u KAPI_MODEL -u MODEL \
                -u KAPI_DISK_CACHE -u KAPI_PREFILL_CHUNK -u KAPI_IDLE_UNLOAD -u KAPI_TIMING \
-               -u NI_HISTORY_WAIT_MS -u NI_ANE HOME="$scratch" \
+               -u NI_HISTORY_WAIT_MS -u NI_ANE -u NI_EMPTY_T HOME="$scratch" \
                KAPITSA_HOME="$scratch/kapitsa" \
                PATH="$scratch/bin:$PATH" KAPI_ARGS="$scratch/args" KAPI_ENV="$scratch/env" "$@" \
                python3 kapi-up) >"$scratch/out" 2>&1
@@ -546,11 +546,12 @@ fi
 # The hermeticity pin: an exported seam must not leak into ANY case — the
 # suite passes with the variables exported in the outer shell (the reviewer
 # demonstrated the old test failing spuriously this way). The pin names every
-# seam the suite strips: the contract trio, the four engine knobs, and
-# NI_HISTORY_WAIT_MS / NI_ANE (NI_EMPTY_T is tune-only, never stripped, never
-# pinned). Each pin value differs from every value the suite's cases write or
-# assert — tune files, CLI flags, explicit env — so a dropped -u leaks a
-# different value and the case fails; a collision masks it. KAPI_SUITE_PINNED
+# box seam the suite strips: the contract trio, the four engine knobs, and
+# NI_HISTORY_WAIT_MS / NI_ANE. NI_EMPTY_T is a case-local fixture name —
+# run_kapiup strips it (an external export would break its absence assertion),
+# and the pin never exports it. Each pin value differs from every value the
+# suite's cases write or assert — tune files, CLI flags, explicit env — so a
+# dropped -u leaks a different value and the case fails; a collision masks it. KAPI_SUITE_PINNED
 # terminates the re-entry: the inner run skips the pin, so the recursion is one
 # level deep.
 if [ -z "${KAPI_SUITE_PINNED:-}" ]; then
