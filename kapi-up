@@ -35,7 +35,7 @@
                               server keeps what its slots hold
   NI_HISTORY_WAIT_MS=8000     tune.local's NI_* lines ride to the engine as
   kapi-up                     environment — kapitsa's own tuning switches
-                              (docs/usage.md); an exported NI_* wins over the file
+                              (kapitsa's docs/usage.md); an exported NI_* wins over the file
 
 Logs and pid: ~/Library/Logs/kapi-tel/serve-<port>.{log,pid}. Waits for the
 instance's control socket to report state `ready` (or `released`, which also
@@ -346,12 +346,13 @@ def main() -> int:
     if args.private:
         cmd += ["--private"]
 
-    # tune.local's NI_* lines are kapitsa's own tuning switches (docs/usage.md):
+    # tune.local's NI_* lines are kapitsa's own tuning switches (its docs/usage.md):
     # they ride to the serve process as environment. An exported NI_* in this
-    # shell wins over the file — the env ladder — and a KAPI_* line never becomes
-    # an environment var: those are kapi-up's knobs, translated to flags above.
+    # shell wins over the file — the env ladder — a KAPI_* line never becomes
+    # an environment var (kapi-up's knobs, translated to flags above), and an
+    # empty value is no answer, as on the KAPI_* ladder.
     engine_env = {name: value for name, value in tune.items()
-                  if name.startswith("NI_") and name not in os.environ}
+                  if name.startswith("NI_") and value and name not in os.environ}
     if engine_env:
         os.environ.update(engine_env)
 

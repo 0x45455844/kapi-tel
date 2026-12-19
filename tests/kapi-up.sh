@@ -364,6 +364,16 @@ grep -q "^NI_HISTORY_WAIT_MS=100$" "$scratch/env" && ! grep -q "^NI_HISTORY_WAIT
     && echo "ok: an exported NI_* wins over tune.local" \
     || { echo "FAIL: NI env-over-file: $(grep NI_HISTORY "$scratch/env" 2>/dev/null)" >&2; fail=1; }
 
+# An empty-valued NI_* line is no answer — it does not ride, as on the KAPI_*
+# ladder (an empty export/flag/file value leaves the knob unanswered).
+write_tune "NI_EMPTY_T="
+run_kapiup
+if grep -q "^NI_EMPTY_T=" "$scratch/env"; then
+    echo "FAIL: an empty-valued NI_* line rode to the engine env" >&2; fail=1
+else
+    echo "ok: an empty-valued NI_* line does not ride to the engine"
+fi
+
 # A tune.local line that is neither NI_* nor a kapi-up knob never becomes an
 # environment var.
 write_tune "SOMETHING_ELSE=1"
@@ -533,16 +543,19 @@ else
     echo "FAIL: mid-body site 2: no start recorded: $(cat "$runB/out")" >&2; fail=1
 fi
 
-# The hermeticity pin: an exported KAPI_CONTEXT must not leak into ANY case —
-# the suite passes with the variable exported in the outer shell (the reviewer
-# demonstrated the old test failing spuriously this way). MODEL joins the
-# exported trio for the contract's seam. KAPI_SUITE_PINNED terminates the
-# re-entry: the inner run skips the pin, so the recursion is one level deep.
+# The hermeticity pin: an exported seam must not leak into ANY case — the
+# suite passes with the variables exported in the outer shell (the reviewer
+# demonstrated the old test failing spuriously this way). The pin names every
+# seam the suite strips: the contract trio, the four engine knobs, and the NI_
+# names the cases use. KAPI_SUITE_PINNED terminates the re-entry: the inner
+# run skips the pin, so the recursion is one level deep.
 if [ -z "${KAPI_SUITE_PINNED:-}" ]; then
-    if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k KAPI_MODEL=delta MODEL=epsilon sh "$0" >/dev/null 2>&1; then
-        echo "ok: the suite is hermetic against exported KAPI_CONTEXT and KAPI_MODEL"
+    if KAPI_SUITE_PINNED=1 KAPI_CONTEXT=999k KAPI_MODEL=delta MODEL=epsilon \
+       KAPI_DISK_CACHE=8G KAPI_PREFILL_CHUNK=4096 KAPI_IDLE_UNLOAD=auto KAPI_TIMING=ttft \
+       NI_HISTORY_WAIT_MS=9000 NI_ANE=1 sh "$0" >/dev/null 2>&1; then
+        echo "ok: the suite is hermetic against exported KAPI_CONTEXT, KAPI_MODEL, MODEL, the knob and NI_* seams"
     else
-        echo "FAIL: exported KAPI_CONTEXT/KAPI_MODEL/MODEL broke the suite" >&2; fail=1
+        echo "FAIL: exported seams broke the suite" >&2; fail=1
     fi
 fi
 
