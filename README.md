@@ -21,11 +21,12 @@ cd kapi-tel
 ./setup.sh
 ```
 
-`setup.sh` SYMLINKS the scripts into `~/.local/bin` (the scripts resolve their
-own directory for `tune.local` and `models.list` — a copy would orphan both
-beside `~/.local/bin`, where neither lives), then the engine
-(brew tap), checks PATH, and prints the next step. Idempotent — re-run
-after a `git pull`. It does NOT download a model; the first `kapi-up` does.
+`setup.sh` SYMLINKS the scripts into `$PIBAR_CTL` (default `~/.local/bin`)
+(the scripts resolve their own directory for `tune.local` and `models.list`
+— a copy would orphan both beside the link home, where neither lives), then
+the engine (brew tap), checks PATH, and prints the next step. Idempotent —
+re-run after a `git pull`. It does NOT download a model; the first `kapi-up`
+does.
 
 ## Daily use
 
