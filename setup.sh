@@ -1,7 +1,8 @@
 #!/bin/sh
 # setup.sh — install the kapi-tel scripts + the Kapitsa engine on an Apple
-# silicon Mac: check the box, install the
-# scripts into ~/.local/bin, install the engine, print the next step.
+# silicon Mac: check the box, link the
+# scripts into $PIBAR_CTL (default ~/.local/bin), install the engine, print
+# the next step.
 #
 # It does NOT download a model — the first `kapi-up` does (tens of GB, better
 # to eyeball it running).
@@ -18,7 +19,9 @@ die() { echo "setup.sh: $*" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || die "python3 not found in PATH"
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-bin_dir="$HOME/.local/bin"
+# The one key-command home: $PIBAR_CTL when the box sets it, ~/.local/bin
+# otherwise — the same directory pibar resolves ctls from.
+bin_dir="${PIBAR_CTL:-$HOME/.local/bin}"
 
 # --- 1. Scripts ----------------------------------------------------------------
 # A SYMLINK, not a copy: the scripts resolve their own
@@ -29,8 +32,10 @@ bin_dir="$HOME/.local/bin"
 mkdir -p "$bin_dir"
 for script in kapi-tel kapi-ctl kapi-up; do
     [ -f "$here/$script" ] || die "missing $here/$script"
-    rm -f "$bin_dir/$script"
-    ln -s "$here/$script" "$bin_dir/$script"
+    chmod +x "$here/$script"
+    # `ln -sfn` replaces a stale link (or a stray copy) instead of failing
+    # on it, so a re-run is a plain update.
+    ln -sfn "$here/$script" "$bin_dir/$script"
     echo "setup.sh: linked $bin_dir/$script -> $here/$script"
 done
 
