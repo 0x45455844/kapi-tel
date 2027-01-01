@@ -1,8 +1,5 @@
-# kapi-tel's gate: the six suites. Fakes stand in for the engine — the
-# kapi-ctl and kapi-tel-once fakes on a real Unix socket, the kapi-up one
-# recording argv on a scratch PATH — none starts, stops, or touches a
-# resident one. The two tel suites need no engine or socket at all: the
-# recorded fixtures ARE the surfaces. The tags suite reads the tree — no
-# engine, no socket, no fixtures.
-sh tests/kapi-ctl.sh && sh tests/kapi-tel-once.sh && sh tests/kapi-up.sh \
-  && sh tests/tel-schema.sh && sh tests/tel-adapter.sh && sh tests/tags.sh
+# kapi-tel's gate: every suite in tests/, in parallel via tests/run-all.sh
+# (template: omlx-tel). The six suites previously chained here are unchanged;
+# setup-links.sh joins them — it was already a hermetic tests/*.sh suite
+# (re-homed HOME, own mktemp scratch) that .gate simply never chained.
+exec bash "$(dirname "$0")/tests/run-all.sh"
