@@ -2,9 +2,10 @@
 # tests/run-all.sh — the whole gate in one command: every suite in PARALLEL
 # (one process each), one verdict. Every suite here runs offline against
 # fakes in its own mktemp scratch on a Unix socket or scratch PATH, with a
-# re-homed HOME, so suites do not share state; a suite that cannot run
-# concurrently stays serial behind a named
-# exception, not silently. The family's template: omlx-tel tests/run-all.sh.
+# re-homed HOME, so suites do not share state. Every suite was audited
+# concurrent-safe before backgrounding; a future suite that is not must be
+# made so before joining, not run serially behind a flag. The family's
+# template: omlx-tel tests/run-all.sh.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/kapi-tel-gate.XXXXXX")"
@@ -16,7 +17,7 @@ for suite in "$here"/*.sh; do
     name="$(basename "$suite")"
     case "$name" in _*) continue ;; esac        # a sourced library, not a gate
     [ "$name" = "run-all.sh" ] && continue      # this script is not a suite
-    bash "$suite" >"$scratch/$name.log" 2>&1 &
+    sh "$suite" >"$scratch/$name.log" 2>&1 &
     pids+=($!)
     names+=("$name")
 done
