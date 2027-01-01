@@ -8,7 +8,7 @@
 # template: omlx-tel tests/run-all.sh.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/kapi-tel-gate.XXXXXX")"
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/kapi-tel-gate.XXXXXX")" || exit 1
 trap 'rm -rf "$scratch"' EXIT
 
 pids=()
