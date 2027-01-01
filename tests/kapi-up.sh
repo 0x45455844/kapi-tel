@@ -92,7 +92,7 @@ grep -q -- "--context 128k" "$scratch/args" && ! grep -q -- "420k" "$scratch/arg
     && echo "ok: --context on the command line wins, once" \
     || { echo "FAIL: cli wins: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
-# The environment beats even the typed flag (dykzei's ladder: the env knob
+# The environment beats even the typed flag (owner's ladder: the env knob
 # sits above the engine flag).
 write_tune "__NONE__"
 (cd "$scratch/bin" \
@@ -147,7 +147,7 @@ grep -q -- "--model super-vl" "$scratch/args" \
     && echo "ok: MODEL answers over KAPI_MODEL when both are set" \
     || { echo "FAIL: MODEL vs KAPI_MODEL: $(cat "$scratch/args" 2>/dev/null)" >&2; fail=1; }
 
-# The environment beats even the typed flag (dykzei's ladder): the exported
+# The environment beats even the typed flag (owner's ladder): the exported
 # declaration is the strongest ask, the flag answers beneath it.
 rm -f "$scratch/args"
 (cd "$scratch/bin" \

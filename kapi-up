@@ -306,7 +306,7 @@ def main() -> int:
     if not model:
         model = pick_model(entries, box_default) if sys.stdin.isatty() else box_default
     # The precedence: the environment's KAPI_CONTEXT — the strongest ask,
-    # env beats even the typed flag (dykzei's ladder) — then --context, then
+    # env beats even the typed flag (owner's ladder) — then --context, then
     # the box's OWN table (the ctx column of the answering entry — the
     # engine's declaration file owns the per-model window), then the file
     # fallback (tune.local), then nothing: the engine's own default.

@@ -1,8 +1,3 @@
-<!-- budget: ≤ 150 lines / 8 KB — read whole by whoever adopts or debugs a box:
-     the whole outward interface of the scripts beside it. CAP — dykzei's
-     (confirmed, unchanged). At 127 / 6.9 KB → ok.
-     Check: ~/.pi/scripts/doc-budget -->
-
 # kapi-tel
 
 The Kapitsa toolchain for Apple silicon Macs: a local
@@ -16,7 +11,7 @@ this repo has no Linux/Windows path.
 ## Install
 
 ```sh
-git clone git@github.com:0x45455844/kapi-tel.git
+git clone https://github.com/0x45455844/kapi-tel.git
 cd kapi-tel
 ./setup.sh
 ```
