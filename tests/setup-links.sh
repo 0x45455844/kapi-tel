@@ -12,12 +12,18 @@
 # Nothing here installs the engine: uname and kapitsa are stubs in a fixture
 # bin at the front of PATH, so the engine check sees an installed kapitsa
 # and HOME points into the fixture.
+#
+# setup.sh chmods its own scripts before linking them, so it runs against a
+# scratch COPY of the repo scripts — never the real tree. The suite asserts
+# the repo sources' modes are unchanged, so the gate cannot mask a missing
+# executable bit by fixing it up itself.
 
 set -u
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo=$(dirname -- "$here")
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/setup-links.XXXXXX")
+scratch=$(CDPATH= cd -- "$scratch" && pwd)   # normalize: $TMPDIR may end in /
 trap 'rm -rf "$scratch"' EXIT INT TERM
 
 fails=0
@@ -26,6 +32,17 @@ bad() { echo "  FAIL $*" >&2; fails=$((fails + 1)); }
 
 box=$scratch/box
 mkdir -p "$box/bin" "$box/home"
+
+# Scratch copy of the scripts setup.sh operates on (its `here` is its own
+# directory, so the copy's links point at the copy, not the repo).
+copy=$scratch/repo
+mkdir -p "$copy"
+cp "$repo/setup.sh" "$copy/setup.sh"
+for script in kapi-tel kapi-ctl kapi-up; do cp "$repo/$script" "$copy/$script"; done
+
+# The repo sources' modes must survive the whole suite untouched.
+repo_modes() { for script in kapi-tel kapi-ctl kapi-up; do stat -f '%Lp %N' "$repo/$script"; done; }
+modes_before=$(repo_modes)
 
 cat >"$box/bin/uname" <<'EOF'
 #!/bin/sh
@@ -51,10 +68,10 @@ check_links() {
             continue
         fi
         target=$(readlink "$link")
-        if [ "$target" = "$repo/$script" ]; then
-            ok "$script -> $repo/$script"
+        if [ "$target" = "$copy/$script" ]; then
+            ok "$script -> $copy/$script"
         else
-            bad "$link points at $target, not $repo/$script"
+            bad "$link points at $target, not $copy/$script"
         fi
         [ -x "$link" ] && ok "$script is executable through the link" \
             || bad "$link is not executable"
@@ -71,10 +88,10 @@ run_setup() {
     # $1 = extra env assignment (e.g. PIBAR_CTL=...), or "" for none
     if [ -n "$1" ]; then
         env HOME="$box/home" PATH="$box/bin:$PATH" $1 \
-            sh "$repo/setup.sh" >"$scratch/out" 2>&1
+            sh "$copy/setup.sh" >"$scratch/out" 2>&1
     else
         env -u PIBAR_CTL HOME="$box/home" PATH="$box/bin:$PATH" \
-            sh "$repo/setup.sh" >"$scratch/out" 2>&1
+            sh "$copy/setup.sh" >"$scratch/out" 2>&1
     fi
     return $?
 }
@@ -87,7 +104,7 @@ rc=$?
 $(sed 's/^/      /' "$scratch/out")"
 check_links "$box/home/.local/bin"
 
-# 2. Idempotent: a re-run succeeds and the links are still links into the repo.
+# 2. Idempotent: a re-run succeeds and the links are still links into the copy.
 run_setup ""
 rc=$?
 [ "$rc" -eq 0 ] && ok "second run exits 0 (rc=$rc)" \
@@ -107,6 +124,10 @@ rc=$?
     || bad "setup.sh with PIBAR_CTL exited $rc:
 $(sed 's/^/      /' "$scratch/out")"
 check_links "$ctl_dir"
+
+# 4. The real repo sources were never chmodded (or otherwise touched).
+[ "$(repo_modes)" = "$modes_before" ] && ok "repo source modes unchanged" \
+    || bad "repo source modes changed: was:$modes_before now:$(repo_modes)"
 
 echo
 [ "$fails" -eq 0 ] && echo "setup-links: all checks passed" || echo "setup-links: $fails FAILED"
